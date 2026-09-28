@@ -19,8 +19,13 @@
   --button-ink: #fff;
   --warm: #865f29;
   --warm-wash: #f7ebd5;
+  --warm-surface: #fff9ee;
+  --warm-line: #d9bd8e;
   --violet: #654f80;
   --violet-wash: #f0edf5;
+  --violet-surface: #f9f6ff;
+  --violet-line: #c4b4d9;
+  --accent-surface: #f0f9f6;
   --sidebar: #123d45;
   --sidebar-ink: #eaf6f3;
   --sidebar-muted: #aecbc9;
@@ -47,9 +52,14 @@
   --button-hover: #286f70;
   --button-ink: #f6fbf8;
   --warm: #e4c18a;
-  --warm-wash: #3d382b;
+  --warm-wash: #4b3e2a;
+  --warm-surface: #302f2a;
+  --warm-line: #796447;
   --violet: #ccb7dc;
-  --violet-wash: #393447;
+  --violet-wash: #413850;
+  --violet-surface: #2a2b3a;
+  --violet-line: #6b5b79;
+  --accent-surface: #1d383c;
   --sidebar: #0a1c25;
   --sidebar-ink: #eaf6f3;
   --sidebar-muted: #acc6c9;
@@ -77,9 +87,14 @@
     --button-hover: #286f70;
     --button-ink: #f6fbf8;
     --warm: #e4c18a;
-    --warm-wash: #3d382b;
+    --warm-wash: #4b3e2a;
+    --warm-surface: #302f2a;
+    --warm-line: #796447;
     --violet: #ccb7dc;
-    --violet-wash: #393447;
+    --violet-wash: #413850;
+    --violet-surface: #2a2b3a;
+    --violet-line: #6b5b79;
+    --accent-surface: #1d383c;
     --sidebar: #0a1c25;
     --sidebar-ink: #eaf6f3;
     --sidebar-muted: #acc6c9;
@@ -433,13 +448,17 @@ h3 {
   gap: 1rem;
 }
 .collection-card {
+  --collection-ink: var(--warm);
+  --collection-wash: var(--warm-wash);
+  --collection-surface: var(--warm-surface);
+  --collection-line: var(--warm-line);
   min-height: 200px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  background: linear-gradient(155deg, var(--surface) 72%, var(--warm-wash));
+  background: var(--collection-surface);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--collection-line);
   border-radius: 15px;
   padding: 1.35rem;
   text-align: left;
@@ -447,6 +466,18 @@ h3 {
   transition:
     transform 0.16s,
     box-shadow 0.16s;
+}
+.collection-card:nth-child(3n + 2) {
+  --collection-ink: var(--violet);
+  --collection-wash: var(--violet-wash);
+  --collection-surface: var(--violet-surface);
+  --collection-line: var(--violet-line);
+}
+.collection-card:nth-child(3n) {
+  --collection-ink: var(--accent-strong);
+  --collection-wash: var(--accent-wash);
+  --collection-surface: var(--accent-surface);
+  --collection-line: var(--line);
 }
 .collection-card:hover,
 .item-card:hover {
@@ -459,8 +490,8 @@ h3 {
   display: grid;
   place-items: center;
   border-radius: 10px;
-  color: var(--warm);
-  background: var(--warm-wash);
+  color: var(--collection-ink);
+  background: var(--collection-wash);
   margin-bottom: 1.2rem;
 }
 .collection-card strong {
@@ -482,7 +513,7 @@ h3 {
   margin-top: auto;
   padding-top: 1.2rem;
   font-size: 0.8rem;
-  color: var(--accent-strong);
+  color: var(--collection-ink);
   font-weight: 700;
 }
 .card-foot .ui-icon {
@@ -622,6 +653,9 @@ h3 {
   gap: 1rem;
 }
 .item-card {
+  --kind-ink: var(--warm);
+  --kind-wash: var(--warm-wash);
+  --kind-surface: var(--warm-surface);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -635,13 +669,27 @@ h3 {
     transform 0.16s,
     box-shadow 0.16s;
 }
+.item-card[data-kind="Video game"],
+.item-card[data-kind="Merchandise"],
+.drawer[data-kind="Video game"],
+.drawer[data-kind="Merchandise"] {
+  --kind-ink: var(--violet);
+  --kind-wash: var(--violet-wash);
+  --kind-surface: var(--violet-surface);
+}
+.item-card[data-kind="Other"],
+.drawer[data-kind="Other"] {
+  --kind-ink: var(--accent-strong);
+  --kind-wash: var(--accent-wash);
+  --kind-surface: var(--accent-surface);
+}
 .item-image {
   aspect-ratio: 4/3;
   width: 100%;
   display: grid;
   place-items: center;
-  background: var(--soft);
-  color: var(--accent);
+  background: var(--kind-surface);
+  color: var(--kind-ink);
 }
 .item-image > .ui-icon,
 .detail-photo > .ui-icon {
@@ -660,7 +708,7 @@ h3 {
   gap: 0.4rem;
 }
 .item-kind {
-  color: var(--warm);
+  color: var(--kind-ink, var(--warm));
   font-size: 0.69rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -839,6 +887,9 @@ h3 {
   background: transparent;
 }
 .drawer {
+  --kind-ink: var(--warm);
+  --kind-wash: var(--warm-wash);
+  --kind-surface: var(--warm-surface);
   position: relative;
   margin: 0;
   border: 0;
@@ -882,7 +933,31 @@ h3 {
   gap: 0.5rem;
 }
 .section-title > .ui-icon {
-  color: var(--accent-strong);
+  color: var(--section-ink, var(--accent-strong));
+}
+.related-section,
+.listing-section {
+  --section-ink: var(--violet);
+  --section-surface: var(--violet-surface);
+}
+.photos-section,
+.sales-section {
+  --section-ink: var(--warm);
+  --section-surface: var(--warm-surface);
+}
+.related-section .section-head,
+.photos-section .section-head,
+.listing-section > .section-title,
+.sales-section > .section-title {
+  background: var(--section-surface);
+  border-left: 3px solid var(--section-ink);
+  border-radius: 0 8px 8px 0;
+  padding: 0.55rem 0.7rem;
+}
+.related-section .text-button,
+.photos-section .text-button,
+.sales-section .text-button {
+  color: var(--section-ink);
 }
 .drawer-body {
   flex: 1;
@@ -922,8 +997,8 @@ h3 {
   place-items: center;
   overflow: hidden;
   border-radius: 12px;
-  background: var(--soft);
-  color: var(--accent);
+  background: var(--kind-surface);
+  color: var(--kind-ink);
   margin-bottom: 1.5rem;
 }
 .detail-photo img {
@@ -936,6 +1011,10 @@ h3 {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1rem;
+  padding: 0.65rem 0.8rem;
+  border-left: 3px solid var(--kind-ink);
+  border-radius: 0 8px 8px 0;
+  background: var(--kind-wash);
 }
 .detail-list {
   border-top: 1px solid var(--line);

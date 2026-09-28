@@ -1494,6 +1494,7 @@ function App() {
                 {items.map((item) => (
                   <button
                     className="item-card"
+                    data-kind={item.kind}
                     key={item.id}
                     onClick={() => void openItem(item.id)}
                   >
@@ -1641,6 +1642,7 @@ function App() {
           <dialog
             open
             className="drawer"
+            data-kind={selected?.kind ?? draft.kind}
             aria-modal="true"
             aria-label={editor ? (editor === "new" ? "Add item" : "Edit item") : selected?.title}
           >
@@ -1862,7 +1864,7 @@ function App() {
               </form>
             ) : (
               selected && (
-                <div className="drawer-body">
+                <div className="drawer-body" key={selected.id}>
                   <div className="detail-photo">
                     {selected.photos[0] ? (
                       <img src={selected.photos[0].url} alt={selected.title} />
@@ -2009,7 +2011,6 @@ function App() {
                     </form>
                   </section>
                   <ListingPanel
-                    key={selected.id}
                     item={selected}
                     onSaved={(state, price, currency) => {
                       setSelected((old) =>
@@ -2030,7 +2031,6 @@ function App() {
                     }}
                   />
                   <SalesPanel
-                    key={selected.id}
                     item={selected}
                     onSaved={() => {
                       void openItem(selected.id);
