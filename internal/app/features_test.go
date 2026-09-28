@@ -51,7 +51,7 @@ func TestMigrateLegacyRecords(t *testing.T) {
 	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if theme != "auto" || details != "{}" || currency != "USD" || version != 3 {
+	if theme != "auto" || details != "{}" || currency != "USD" || version != 4 {
 		t.Fatalf("legacy defaults: theme=%q details=%q currency=%q version=%d", theme, details, currency, version)
 	}
 }
@@ -229,13 +229,19 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, hashValue), media, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,created_at,details_json,sku,asking_price_minor,cost_minor) VALUES('i','c','Dark Magician','Trading card','2026-01-01T00:00:00Z','{"game":"Yu-Gi-Oh!"}','YGO-1',1200,500)`); err != nil {
+	if _, err := source.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,quantity,remaining_quantity,created_at,details_json,sku,asking_price_minor,cost_minor) VALUES('i','c','Dark Magician','Trading card',2,1,'2026-01-01T00:00:00Z','{"game":"Yu-Gi-Oh!"}','YGO-1',1200,500)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.db.Exec(`INSERT INTO photos VALUES('p','i',?,'front.png','image/png','2026-01-01T00:00:00Z')`, hashValue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.db.Exec(`INSERT INTO listings VALUES('l','i','Dark Magician','Card listing',1200,'USD','shop','ready','["p"]','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.db.Exec(`INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at) VALUES('sale','i',1,1200,100,50,250,'USD','shop','2026-01-02T00:00:00Z','','2026-01-02T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.db.Exec(`UPDATE items SET family_id='i' WHERE id='i'; INSERT INTO items(id,collection_id,family_id,title,kind,condition,remaining_quantity,created_at,details_json) VALUES('copy','c','i','Dark Magician variant','Trading card','Played',1,'2026-01-03T00:00:00Z','{"edition":"Unlimited"}')`); err != nil {
 		t.Fatal(err)
 	}
 	download := httptest.NewRecorder()
@@ -272,6 +278,16 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	}
 	if err = target.db.QueryRow(`SELECT count(*) FROM items WHERE title='Dark Magician' AND details_json LIKE '%Yu-Gi-Oh%'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("item details missing: %d %v", count, err)
+	}
+	var remaining int
+	if err = target.db.QueryRow(`SELECT remaining_quantity FROM items WHERE title='Dark Magician'`).Scan(&remaining); err != nil || remaining != 1 {
+		t.Fatalf("remaining quantity missing: %d %v", remaining, err)
+	}
+	if err = target.db.QueryRow(`SELECT count(*) FROM sales WHERE item_id=(SELECT id FROM items WHERE title='Dark Magician') AND gross_minor=1200`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("sale missing: %d %v", count, err)
+	}
+	if err = target.db.QueryRow(`SELECT count(DISTINCT family_id) FROM items WHERE title IN ('Dark Magician','Dark Magician variant')`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("related copy link missing: %d %v", count, err)
 	}
 	var sku string
 	var asking, cost int64

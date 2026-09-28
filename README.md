@@ -1,6 +1,6 @@
 # Shoal Catalog
 
-A private, self-hosted catalogue for physical collectibles. One owner can organize collections and storage locations, record cards, video games, and other items with category-specific details, manage inventory and listing drafts, attach private JPEG/PNG photos, and export listing packets.
+A private, self-hosted catalogue for physical collectibles. One owner can organize collections and storage locations, record cards, video games, and other items with category-specific details, manage inventory and listing drafts, record sales, attach private JPEG/PNG photos, and export listing packets.
 
 Licensed under [Apache 2.0](LICENSE).
 
@@ -43,8 +43,12 @@ Restore verifies checksums, database integrity, and media references before an a
 
 The Inventory & listings screen searches all collections by title, SKU, or item detail and filters by collection, type, item status, and listing state. Results are paginated. Each item can have a SKU, exact-cent acquisition cost and asking price, and a listing draft with title, description, price, channel, state, and selected photos. Supported currencies are USD, CAD, EUR, GBP, AUD, and NZD; amounts are recorded without exchange conversion. Marking a listing posted is a local record, not an online publication. Marking its item sold or traded ends a posted listing.
 
+The item drawer records sales with units, gross price, fees, shipping paid, optional cost basis, channel, and private notes. A sale reduces remaining quantity; selling the last unit marks the item sold and ends its listing. Gross and cost basis apply to the units in that sale, while an item's acquisition cost applies to the whole item or lot. The result shown is net proceeds minus the entered cost basis; it is not a tax or accounting report. Sale records are immutable and included in private archives. A failed network response can be retried without recording the same sale twice.
+
+Use **Add copy or variant** in an item's drawer to create a related entry. It carries over shared identity fields such as set and card number, while condition, photos, notes, grade, location, SKU, and prices start fresh. Edit print run, edition, finish, or other variant details on each copy. Related entries remain separate inventory records and can be opened from each other's drawer.
+
 Download the listing packet from the item drawer. It contains only listing text and selected photos re-encoded to remove camera metadata; JPEG orientation is applied before export. Item notes, SKU, and acquisition cost are excluded. The separate original-photo download retains the source bytes and may retain private metadata.
 
 ## Current scope
 
-This release supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, JSON/CSV interchange, reusable image derivatives, marketplace publishing, and transaction accounting are also planned. Status and quantity are basic item fields; record a separate item for each distinct physical copy. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+This release supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, JSON/CSV interchange, reusable image derivatives, marketplace publishing, and broader acquisition/trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.

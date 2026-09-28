@@ -11,6 +11,7 @@ type Photo = { id: string; name: string; url: string };
 type Item = {
   id: string;
   collectionId: string;
+  familyId: string;
   title: string;
   kind: string;
   condition: string;
@@ -18,6 +19,7 @@ type Item = {
   locationId: string;
   notes: string;
   quantity: number;
+  remainingQuantity: number;
   createdAt: string;
   details: Record<string, string>;
   photos: Photo[];
@@ -30,6 +32,7 @@ type Item = {
 type ItemDraft = Pick<
   Item,
   | "title"
+  | "familyId"
   | "kind"
   | "condition"
   | "status"
@@ -52,8 +55,28 @@ type Listing = {
   photoIds: string[];
 };
 type InventoryPage = { items: Item[]; total: number; limit: number; offset: number };
+type Sale = {
+  id: string;
+  quantity: number;
+  grossMinor: number;
+  feesMinor: number;
+  shippingMinor: number;
+  costBasisMinor: number | null;
+  netMinor: number;
+  resultMinor: number | null;
+  currency: string;
+  channel: string;
+  soldAt: string;
+  notes: string;
+};
 type View = "overview" | "inventory" | "collection" | "account";
-type ImportResult = { collections: number; items: number; photos: number; listings: number };
+type ImportResult = {
+  collections: number;
+  items: number;
+  photos: number;
+  listings: number;
+  sales: number;
+};
 
 const kinds = [
   "Trading card",
@@ -71,7 +94,9 @@ const detailFields: Record<string, [string, string][]> = {
     ["set", "Set"],
     ["cardNumber", "Card number"],
     ["rarity", "Rarity"],
-    ["finish", "Finish / variant"],
+    ["finish", "Finish"],
+    ["printRun", "Print run"],
+    ["variant", "Other variant"],
     ["language", "Language"],
     ["edition", "Edition"],
     ["year", "Year"],
@@ -81,7 +106,9 @@ const detailFields: Record<string, [string, string][]> = {
     ["set", "Set"],
     ["cardNumber", "Card number"],
     ["rarity", "Rarity"],
-    ["finish", "Finish / variant"],
+    ["finish", "Finish"],
+    ["printRun", "Print run"],
+    ["variant", "Other variant"],
     ["language", "Language"],
     ["grader", "Grader"],
     ["grade", "Grade"],
@@ -123,6 +150,7 @@ const commonFields: [string, string][] = [
 ];
 const emptyDraft = (): ItemDraft => ({
   title: "",
+  familyId: "",
   kind: "Trading card",
   condition: "",
   status: "owned",
@@ -151,6 +179,17 @@ function moneyText(value: number | null | undefined): string {
 
 function moneyLabel(value: number | null | undefined, currency: string): string {
   return value == null ? "—" : `${currency} ${moneyText(value)}`;
+}
+
+function variantLabel(item: Item): string {
+  return [
+    item.details?.printRun,
+    item.details?.edition,
+    item.details?.finish,
+    item.details?.variant,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -371,6 +410,183 @@ function ListingPanel({
   );
 }
 
+function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [gross, setGross] = useState("");
+  const [fees, setFees] = useState("");
+  const [shipping, setShipping] = useState("");
+  const [basis, setBasis] = useState("");
+  const [channel, setChannel] = useState("");
+  const [notes, setNotes] = useState("");
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Sale[]>(`/api/items/${item.id}/sales`, { signal: controller.signal })
+      .then((found) => !controller.signal.aborted && setSales(found))
+      .catch((failure) => !controller.signal.aborted && setError(failure.message));
+    return () => controller.abort();
+  }, [item.id]);
+
+  async function recordSale(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const grossMinor = parseMoney(gross);
+      if (grossMinor == null) throw new Error("Enter the total sale price.");
+      const sale = await api<Sale>(`/api/items/${item.id}/sales`, {
+        method: "POST",
+        body: JSON.stringify({
+          id: requestId,
+          quantity,
+          grossMinor,
+          feesMinor: parseMoney(fees) ?? 0,
+          shippingMinor: parseMoney(shipping) ?? 0,
+          costBasisMinor: parseMoney(basis),
+          currency: item.currency,
+          channel,
+          notes,
+        }),
+      });
+      setSales((old) => [sale, ...old.filter((record) => record.id !== sale.id)]);
+      setRequestId(crypto.randomUUID());
+      setGross("");
+      setFees("");
+      setShipping("");
+      setBasis("");
+      setNotes("");
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not record sale");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="sales-section">
+      <h3>Sales</h3>
+      <p className="hint">
+        {item.remainingQuantity} of {item.quantity} units remaining. Amounts use {item.currency}.
+      </p>
+      {item.remainingQuantity > 0 && item.status !== "traded" && item.status !== "sold" && (
+        <form onSubmit={recordSale}>
+          <div className="form-grid">
+            <Field label="Units sold">
+              <input
+                type="number"
+                min={1}
+                max={item.remainingQuantity}
+                value={quantity}
+                onChange={(event) => setQuantity(Number(event.target.value))}
+                required
+              />
+            </Field>
+            <Field label="Total sale price">
+              <input
+                inputMode="decimal"
+                value={gross}
+                onChange={(event) => setGross(event.target.value)}
+                placeholder="0.00"
+                required
+              />
+            </Field>
+            <Field label="Selling fees">
+              <input
+                inputMode="decimal"
+                value={fees}
+                onChange={(event) => setFees(event.target.value)}
+                placeholder="0.00"
+              />
+            </Field>
+            <Field label="Shipping paid">
+              <input
+                inputMode="decimal"
+                value={shipping}
+                onChange={(event) => setShipping(event.target.value)}
+                placeholder="0.00"
+              />
+            </Field>
+            <Field label="Cost basis for units sold">
+              <input
+                inputMode="decimal"
+                value={basis}
+                onChange={(event) => setBasis(event.target.value)}
+                placeholder="Unknown"
+              />
+            </Field>
+            <Field label="Channel">
+              <input
+                value={channel}
+                onChange={(event) => setChannel(event.target.value)}
+                maxLength={100}
+                placeholder="e.g. local shop"
+              />
+            </Field>
+            <Field label="Private sale notes" wide>
+              <textarea
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                rows={2}
+                maxLength={10000}
+              />
+            </Field>
+          </div>
+          {item.costMinor != null && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() =>
+                setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
+              }
+            >
+              Use proportional item cost (
+              {moneyLabel(Math.round((item.costMinor * quantity) / item.quantity), item.currency)})
+            </button>
+          )}
+          <p className="hint">
+            Net proceeds subtract fees and shipping. Result also subtracts the cost basis when
+            entered.
+          </p>
+          {error && <p className="error">{error}</p>}
+          <div className="drawer-actions">
+            <button className="button primary" disabled={busy}>
+              Record sale
+            </button>
+          </div>
+        </form>
+      )}
+      {error && item.remainingQuantity === 0 && <p className="error">{error}</p>}
+      {sales.length > 0 && (
+        <div className="sales-history">
+          <h4>Recorded sales</h4>
+          {sales.map((sale) => (
+            <div className="sale-row" key={sale.id}>
+              <div>
+                <strong>
+                  {sale.quantity} sold · {moneyLabel(sale.grossMinor, sale.currency)}
+                </strong>
+                <small>
+                  {new Date(sale.soldAt).toLocaleDateString()} {sale.channel && `· ${sale.channel}`}
+                </small>
+              </div>
+              <div>
+                <span>Net {moneyLabel(sale.netMinor, sale.currency)}</span>
+                <small>Result {moneyLabel(sale.resultMinor, sale.currency)}</small>
+              </div>
+              {sale.notes && <p>{sale.notes}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
@@ -392,6 +608,7 @@ function App() {
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
+  const [related, setRelated] = useState<Item[]>([]);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [error, setError] = useState("");
@@ -413,6 +630,7 @@ function App() {
   const collectionRequest = useRef(0);
 
   const active = collections.find((c) => c.id === activeId) ?? null;
+  const selectedId = selected?.id;
 
   useEffect(() => {
     api<Session>("/api/session")
@@ -434,6 +652,14 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = account?.theme ?? "auto";
   }, [account?.theme]);
+  useEffect(() => {
+    if (!selectedId || editor) return;
+    const controller = new AbortController();
+    api<Item[]>(`/api/items/${selectedId}/related`, { signal: controller.signal })
+      .then((found) => !controller.signal.aborted && setRelated(found))
+      .catch((failure) => !controller.signal.aborted && setError(failure.message));
+    return () => controller.abort();
+  }, [selectedId, editor]);
   useEffect(() => {
     if (view !== "collection" || !activeId || !session?.authenticated) return;
     const controller = new AbortController();
@@ -561,7 +787,14 @@ function App() {
     setError("");
     try {
       const item = await api<Item>(`/api/items/${id}`);
-      if (selectedRequest.current === request) setSelected(item);
+      if (selectedRequest.current === request) {
+        setSelected(item);
+        setRelated([]);
+        if (activeId !== item.collectionId) {
+          const places = await api<Location[]>(`/api/collections/${item.collectionId}/locations`);
+          if (selectedRequest.current === request) setLocations(places);
+        }
+      }
     } catch (e) {
       if (selectedRequest.current === request)
         setError(e instanceof Error ? e.message : "Could not load item");
@@ -633,7 +866,8 @@ function App() {
   }
   async function saveItem(event: FormEvent) {
     event.preventDefault();
-    if (!activeId) return;
+    const targetCollection = activeId ?? selected?.collectionId;
+    if (!targetCollection) return;
     await act(async () => {
       const { askingPriceText, costText, ...fields } = draft;
       const cleaned = {
@@ -650,15 +884,39 @@ function App() {
         await api(`/api/items/${selected.id}`, { method: "PUT", body: JSON.stringify(cleaned) });
         await openItem(selected.id);
       } else {
-        const created = await api<Item>(`/api/collections/${activeId}/items`, {
+        const created = await api<Item>(`/api/collections/${targetCollection}/items`, {
           method: "POST",
           body: JSON.stringify(cleaned),
         });
         await openItem(created.id);
       }
       setEditor(null);
-      await refreshItems(activeId);
+      await refreshItems(targetCollection);
+      if (view === "inventory") setInventoryFilters((old) => ({ ...old }));
     });
+  }
+  function addRelatedCopy() {
+    if (!selected) return;
+    const details = { ...selected.details };
+    for (const key of [
+      "acquiredFrom",
+      "acquiredOn",
+      "grader",
+      "grade",
+      "certNumber",
+      "serial",
+      "identifier",
+    ])
+      delete details[key];
+    setDraft({
+      ...emptyDraft(),
+      title: selected.title,
+      familyId: selected.familyId,
+      kind: selected.kind,
+      details,
+      currency: selected.currency,
+    });
+    setEditor("new");
   }
   async function archiveItem() {
     if (
@@ -734,7 +992,7 @@ function App() {
       const input = document.getElementById("archive-file") as HTMLInputElement | null;
       if (input) input.value = "";
       setNotice(
-        `Imported ${result.collections} collections, ${result.items} items, ${result.photos} photos, and ${result.listings} listings.`,
+        `Imported ${result.collections} collections, ${result.items} items, ${result.photos} photos, ${result.listings} listings, and ${result.sales} sales.`,
       );
     });
   }
@@ -1077,7 +1335,11 @@ function App() {
                       </span>
                       <span>
                         <strong>{item.title}</strong>
-                        <small>{item.kind}</small>
+                        <small>
+                          {[item.kind, variantLabel(item), item.condition]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
                       </span>
                     </span>
                     <span>
@@ -1091,7 +1353,7 @@ function App() {
                     </span>
                     <span>
                       <small className="inventory-mobile-label">Quantity</small>
-                      {item.quantity}
+                      {item.remainingQuantity} / {item.quantity}
                     </span>
                     <span>
                       <small className="inventory-mobile-label">Asking</small>
@@ -1208,6 +1470,9 @@ function App() {
                     <div className="item-card-body">
                       <span className="item-kind">{item.kind}</span>
                       <strong>{item.title}</strong>
+                      {variantLabel(item) && (
+                        <small className="item-variant">{variantLabel(item)}</small>
+                      )}
                       <div className="item-meta">
                         <span>{item.condition || "Condition unrecorded"}</span>
                         <span className={`status status-${item.status}`}>{item.status}</span>
@@ -1564,8 +1829,10 @@ function App() {
                   </div>
                   <dl className="detail-list">
                     <div>
-                      <dt>Quantity</dt>
-                      <dd>{selected.quantity}</dd>
+                      <dt>In stock / total</dt>
+                      <dd>
+                        {selected.remainingQuantity} / {selected.quantity}
+                      </dd>
                     </div>
                     <div>
                       <dt>Condition</dt>
@@ -1604,6 +1871,49 @@ function App() {
                         </div>
                       ))}
                   </dl>
+                  <section className="related-section">
+                    <div className="section-head">
+                      <h3>Copies and variants</h3>
+                      <button className="text-button" onClick={addRelatedCopy}>
+                        + Add copy or variant
+                      </button>
+                    </div>
+                    <p className="hint">
+                      Shared item details are prefilled. Condition, photos, notes, grade, and
+                      inventory fields start fresh.
+                    </p>
+                    {related
+                      .filter((copy) => copy.id !== selected.id)
+                      .map((copy) => (
+                        <button
+                          className="related-row"
+                          key={copy.id}
+                          onClick={() => void openItem(copy.id)}
+                        >
+                          <span className="inventory-thumb">
+                            {copy.photos[0] ? (
+                              <img src={copy.photos[0].url} alt="" />
+                            ) : (
+                              <BrandMark size={22} />
+                            )}
+                          </span>
+                          <span>
+                            <strong>{copy.title}</strong>
+                            <small>
+                              {[
+                                copy.details.printRun,
+                                copy.details.edition,
+                                copy.details.variant,
+                                copy.condition,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "No variant or condition entered"}
+                            </small>
+                          </span>
+                          <span>{copy.remainingQuantity} in stock</span>
+                        </button>
+                      ))}
+                  </section>
                   {selected.notes && (
                     <section className="notes">
                       <h3>Notes</h3>
@@ -1662,12 +1972,24 @@ function App() {
                       void refreshItems();
                     }}
                   />
+                  <SalesPanel
+                    key={selected.id}
+                    item={selected}
+                    onSaved={() => {
+                      void openItem(selected.id);
+                      void refreshItems();
+                      setInventoryLoading(true);
+                      setInventoryPage(null);
+                      setInventoryFilters((old) => ({ ...old }));
+                    }}
+                  />
                   <div className="drawer-actions">
                     <button
                       className="button primary"
                       onClick={() => {
                         setDraft({
                           title: selected.title,
+                          familyId: selected.familyId,
                           kind: selected.kind,
                           condition: selected.condition,
                           status: selected.status,

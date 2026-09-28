@@ -45,6 +45,7 @@ type authFailure struct {
 type Item struct {
 	ID           string            `json:"id"`
 	CollectionID string            `json:"collectionId"`
+	FamilyID     string            `json:"familyId"`
 	Title        string            `json:"title"`
 	Kind         string            `json:"kind"`
 	Condition    string            `json:"condition"`
@@ -52,6 +53,7 @@ type Item struct {
 	LocationID   string            `json:"locationId"`
 	Notes        string            `json:"notes"`
 	Quantity     int               `json:"quantity"`
+	Remaining    int               `json:"remainingQuantity"`
 	CreatedAt    string            `json:"createdAt"`
 	Photos       []Photo           `json:"photos"`
 	Details      map[string]string `json:"details"`
@@ -152,6 +154,9 @@ func Run() error {
 	mux.HandleFunc("GET /api/items/{id}/listing", s.auth(s.listing))
 	mux.HandleFunc("PUT /api/items/{id}/listing", s.auth(s.listing))
 	mux.HandleFunc("GET /api/items/{id}/listing.zip", s.auth(s.listingPacket))
+	mux.HandleFunc("GET /api/items/{id}/sales", s.auth(s.sales))
+	mux.HandleFunc("POST /api/items/{id}/sales", s.auth(s.sales))
+	mux.HandleFunc("GET /api/items/{id}/related", s.auth(s.relatedItems))
 	mux.HandleFunc("/", s.frontend)
 	addr := env("LISTEN_ADDR", "127.0.0.1:8080")
 	log.Printf("Shoal Catalog listening on %s", addr)
@@ -169,7 +174,7 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported database schema version %d", version)
 	}
 	_, e := db.Exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL);
@@ -222,6 +227,31 @@ func migrate(db *sql.DB) error {
 			`CREATE TABLE listings (id TEXT PRIMARY KEY, item_id TEXT NOT NULL UNIQUE REFERENCES items(id), title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price_minor INTEGER, currency TEXT NOT NULL DEFAULT 'USD', channel TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'draft', photo_ids_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 			`CREATE INDEX listings_state ON listings(state,item_id)`,
 			`PRAGMA user_version=3`,
+		} {
+			if _, e = tx.Exec(statement); e != nil {
+				return e
+			}
+		}
+		if e = tx.Commit(); e != nil {
+			return e
+		}
+		version = 3
+	}
+	if version <= 3 {
+		tx, e := db.Begin()
+		if e != nil {
+			return e
+		}
+		defer tx.Rollback()
+		for _, statement := range []string{
+			`ALTER TABLE items ADD COLUMN remaining_quantity INTEGER NOT NULL DEFAULT 0 CHECK(remaining_quantity>=0)`,
+			`UPDATE items SET remaining_quantity=CASE WHEN status IN ('sold','traded') THEN 0 ELSE quantity END`,
+			`ALTER TABLE items ADD COLUMN family_id TEXT NOT NULL DEFAULT ''`,
+			`UPDATE items SET family_id=id`,
+			`CREATE INDEX items_family ON items(family_id,archived_at)`,
+			`CREATE TABLE sales (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id), quantity INTEGER NOT NULL CHECK(quantity>0), gross_minor INTEGER NOT NULL CHECK(gross_minor>=0), fees_minor INTEGER NOT NULL DEFAULT 0 CHECK(fees_minor>=0), shipping_minor INTEGER NOT NULL DEFAULT 0 CHECK(shipping_minor>=0), cost_basis_minor INTEGER CHECK(cost_basis_minor>=0), currency TEXT NOT NULL, channel TEXT NOT NULL DEFAULT '', sold_at TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+			`CREATE INDEX sales_item ON sales(item_id,sold_at DESC)`,
+			`PRAGMA user_version=4`,
 		} {
 			if _, e = tx.Exec(statement); e != nil {
 				return e
@@ -550,7 +580,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	var i Item
 	var photoID, detailsJSON string
 	var asking, cost sql.NullInt64
-	e := row.Scan(&i.ID, &i.CollectionID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState)
+	e := row.Scan(&i.ID, &i.CollectionID, &i.FamilyID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.Remaining, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState)
 	if asking.Valid {
 		i.AskingPrice = &asking.Int64
 	}
@@ -570,7 +600,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	return i, e
 }
 
-const itemSelect = `SELECT id,collection_id,title,kind,condition,status,COALESCE(location_id,''),notes,quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),'') FROM items`
+const itemSelect = `SELECT id,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,COALESCE(location_id,''),notes,quantity,remaining_quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),'') FROM items`
 
 func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("id")
@@ -588,6 +618,15 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		i.ID = id()
+		if i.FamilyID == "" {
+			i.FamilyID = i.ID
+		} else {
+			var count int
+			if e := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM items WHERE collection_id=? AND family_id=? AND archived_at IS NULL`, cid, i.FamilyID).Scan(&count); e != nil || count == 0 {
+				fail(w, 400, "related item is not in this collection")
+				return
+			}
+		}
 		i.CollectionID = cid
 		i.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 		tx, e := s.db.BeginTx(r.Context(), nil)
@@ -597,7 +636,11 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		detailsJSON, _ := json.Marshal(i.Details)
-		_, e = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,details_json,sku,asking_price_minor,cost_minor,currency) VALUES(?,?,?,?,?,?,NULLIF(?,''),?,?,?,?,?,?,?,?)`, i.ID, cid, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, i.CreatedAt, string(detailsJSON), i.SKU, i.AskingPrice, i.Cost, i.Currency)
+		i.Remaining = i.Quantity
+		if i.Status == "sold" || i.Status == "traded" {
+			i.Remaining = 0
+		}
+		_, e = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,details_json,sku,asking_price_minor,cost_minor,currency) VALUES(?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?)`, i.ID, cid, i.FamilyID, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, i.Remaining, i.CreatedAt, string(detailsJSON), i.SKU, i.AskingPrice, i.Cost, i.Currency)
 		if e == nil {
 			e = insertEvent(r.Context(), tx, i.ID, "created", i.Title)
 		}
@@ -746,7 +789,23 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		detailsJSON, _ := json.Marshal(i.Details)
-		_, e = tx.ExecContext(r.Context(), `UPDATE items SET title=?,kind=?,condition=?,status=?,location_id=NULLIF(?,''),notes=?,quantity=?,details_json=?,sku=?,asking_price_minor=?,cost_minor=?,currency=? WHERE id=?`, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, string(detailsJSON), i.SKU, i.AskingPrice, i.Cost, i.Currency, iid)
+		var soldUnits int
+		if e = tx.QueryRowContext(r.Context(), `SELECT COALESCE(SUM(quantity),0) FROM sales WHERE item_id=?`, iid).Scan(&soldUnits); e != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		if i.Quantity < soldUnits {
+			fail(w, 400, "quantity cannot be less than recorded sales")
+			return
+		}
+		remaining := i.Quantity - soldUnits
+		if i.Status == "sold" || i.Status == "traded" {
+			remaining = 0
+		} else if remaining == 0 {
+			fail(w, 400, "increase quantity before making this item available")
+			return
+		}
+		_, e = tx.ExecContext(r.Context(), `UPDATE items SET title=?,kind=?,condition=?,status=?,location_id=NULLIF(?,''),notes=?,quantity=?,remaining_quantity=?,details_json=?,sku=?,asking_price_minor=?,cost_minor=?,currency=? WHERE id=?`, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, remaining, string(detailsJSON), i.SKU, i.AskingPrice, i.Cost, i.Currency, iid)
 		if e == nil && (i.Status == "sold" || i.Status == "traded") {
 			_, e = tx.ExecContext(r.Context(), `UPDATE listings SET state='ended',updated_at=? WHERE item_id=? AND state IN ('ready','posted')`, time.Now().UTC().Format(time.RFC3339), iid)
 		}

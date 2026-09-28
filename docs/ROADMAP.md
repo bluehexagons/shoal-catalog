@@ -23,7 +23,8 @@ data directory, and can create/validate an empty full archive.
 
 - Collections, built-in/custom item types, locations, and owned items.
 - Local accounts, collection memberships, session revocation, and owner recovery.
-- Individual and lot tracking modes, quantity-preserving splits, and basic statuses.
+- Individual and lot tracking modes, quantity-preserving splits, and basic statuses
+  (linked copy creation exists; explicit tracking modes and lot splits remain).
 - Photo/attachment ingest, derivative generation, and authenticated media
   access.
 - Search, filters, SQLite FTS, and basic activity timeline.
@@ -52,11 +53,13 @@ adapter.
 
 ## Phase 3: sale and trade preparation
 
-- Sale/trade status transitions and availability filters (basic statuses and
-  inventory filtering exist; transaction finalization remains).
+- Sale/trade status transitions and availability filters (basic statuses,
+  inventory filtering, and sale finalization exist; trade finalization remains).
 - Listing drafts, selected listing images, and exportable listing packets
   (one draft per item and metadata-stripped packet are implemented).
-- Acquisition, sale, trade, costs/fees, and realized outcome history.
+- Acquisition, sale, trade, costs/fees, and realized outcome history (per-item
+  sale history with gross, fees, shipping, and optional cost basis exists;
+  acquisition and trade records remain).
 - Print-friendly location/pick lists.
 
 **Exit condition:** a user can prepare a card for a marketplace or in-person

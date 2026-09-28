@@ -44,7 +44,17 @@ reduces the source quantity and creates child records with a source-item link
 and history event; a fully split source is archived. Split before moving or
 disposing of only part of a lot. Splits preserve total quantity and any allocated
 cost; unknown cost remains unknown. Finalizing a transaction updates item status
-and history atomically and is safe to retry without duplicate outcomes.
+and history atomically and is safe to retry without duplicate outcomes. The
+current sale workflow records immutable per-item sales and keeps original
+quantity separate from remaining quantity. A client-supplied sale ID prevents
+duplicate stock consumption on retry. A full sale sets remaining quantity to
+zero and ends the listing; manual sold/traded status can also set remaining
+quantity to zero without creating a sale record. Broader acquisition/trade
+transactions and lot splitting remain future work. The current copy workflow
+groups related items under a family ID while keeping each copy's condition,
+photos, notes, grade, inventory, and sales separate. A copied draft starts with
+shared identity details; the owner can change print run, edition, and variant
+fields before saving it.
 
 ## Invariants
 

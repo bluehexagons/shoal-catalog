@@ -26,6 +26,7 @@ type ImportResult struct {
 	Items       int `json:"items"`
 	Photos      int `json:"photos"`
 	Listings    int `json:"listings"`
+	Sales       int `json:"sales"`
 }
 
 func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
@@ -167,16 +168,17 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		return result, err
 	}
 	items := map[string]string{}
-	rows, err = source.QueryContext(ctx, `SELECT id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency FROM items`)
+	families := map[string]string{}
+	rows, err = source.QueryContext(ctx, `SELECT id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency FROM items`)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
-		var oldID, collectionID, title, kind, condition, status, notes, created, details, sku, currency string
+		var oldID, collectionID, familyID, title, kind, condition, status, notes, created, details, sku, currency string
 		var location, archived sql.NullString
 		var asking, cost sql.NullInt64
-		var quantity int
-		if err = rows.Scan(&oldID, &collectionID, &title, &kind, &condition, &status, &location, &notes, &quantity, &created, &archived, &details, &sku, &asking, &cost, &currency); err != nil {
+		var quantity, remaining int
+		if err = rows.Scan(&oldID, &collectionID, &familyID, &title, &kind, &condition, &status, &location, &notes, &quantity, &remaining, &created, &archived, &details, &sku, &asking, &cost, &currency); err != nil {
 			break
 		}
 		newCollection, ok := collections[collectionID]
@@ -194,11 +196,15 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			newLocation = mapped
 		}
 		newID := id()
-		_, err = tx.ExecContext(ctx, `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID, newCollection, title, kind, condition, status, newLocation, notes, quantity, created, archived, details, sku, asking, cost, currency)
+		_, err = tx.ExecContext(ctx, `INSERT INTO items(id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID, newCollection, "", title, kind, condition, status, newLocation, notes, quantity, remaining, created, archived, details, sku, asking, cost, currency)
 		if err != nil {
 			break
 		}
 		items[oldID] = newID
+		if familyID == "" {
+			familyID = oldID
+		}
+		families[newID] = familyID
 		result.Items++
 	}
 	if err == nil {
@@ -207,6 +213,15 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	rows.Close()
 	if err != nil {
 		return result, err
+	}
+	for newID, oldFamily := range families {
+		newFamily, ok := items[oldFamily]
+		if !ok {
+			return result, errors.New("archive item has no related family")
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE items SET family_id=? WHERE id=?`, newFamily, newID); err != nil {
+			return result, err
+		}
 	}
 	copied := map[string]bool{}
 	photoIDs := map[string]string{}
@@ -281,6 +296,34 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			break
 		}
 		result.Listings++
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return result, err
+	}
+	rows, err = source.QueryContext(ctx, saleSelect)
+	if err != nil {
+		return result, err
+	}
+	for rows.Next() {
+		sale, scanErr := scanSale(rows)
+		if scanErr != nil {
+			err = scanErr
+			break
+		}
+		newItem, ok := items[sale.ItemID]
+		if !ok {
+			err = errors.New("archive sale has no item")
+			break
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id(), newItem, sale.Quantity, sale.GrossMinor, sale.FeesMinor, sale.ShippingMinor, sale.CostBasis, sale.Currency, sale.Channel, sale.SoldAt, sale.Notes, sale.CreatedAt)
+		if err != nil {
+			break
+		}
+		result.Sales++
 	}
 	if err == nil {
 		err = rows.Err()
