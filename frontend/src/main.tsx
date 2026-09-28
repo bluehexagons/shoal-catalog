@@ -1090,14 +1090,14 @@ function App() {
         <div className="nav-label">Workspace</div>
         <nav aria-label="Main navigation">
           <button
-            className={`nav-link${view === "overview" ? " current" : ""}`}
+            className={`nav-link nav-overview${view === "overview" ? " current" : ""}`}
             onClick={() => navigate("overview")}
           >
             <Icon name="overview" />
             Overview
           </button>
           <button
-            className={`nav-link${view === "inventory" ? " current" : ""}`}
+            className={`nav-link nav-inventory${view === "inventory" ? " current" : ""}`}
             onClick={() => navigate("inventory")}
             aria-label="Inventory & listings"
           >
@@ -1123,7 +1123,7 @@ function App() {
             ))}
           </div>
           <button
-            className={`nav-link${view === "account" ? " current" : ""}`}
+            className={`nav-link nav-account${view === "account" ? " current" : ""}`}
             onClick={() => navigate("account")}
             aria-label="Account & preferences"
           >
@@ -1162,7 +1162,7 @@ function App() {
           </output>
         )}
         {view === "overview" && (
-          <div className="page">
+          <div className="page" data-view="overview">
             <div className="page-head">
               <div>
                 <p className="eyebrow">Catalog</p>
@@ -1213,7 +1213,10 @@ function App() {
               </form>
             )}
             <div className="section-head">
-              <h2>Collections</h2>
+              <h2 className="section-title">
+                <Icon name="collection" size={20} />
+                Collections
+              </h2>
             </div>
             {collections.length === 0 ? (
               <div className="empty panel">
@@ -1245,7 +1248,7 @@ function App() {
           </div>
         )}
         {view === "inventory" && (
-          <div className="page inventory-page">
+          <div className="page inventory-page" data-view="inventory">
             <div className="page-head">
               <div>
                 <p className="eyebrow">Workspace</p>
@@ -1320,7 +1323,8 @@ function App() {
               </div>
             </div>
             <div className="inventory-summary">
-              <h2>
+              <h2 className="section-title">
+                <Icon name="inventory" size={20} />
                 {inventoryLoading
                   ? "Loading inventory…"
                   : `${inventoryPage?.total ?? 0} matching items`}
@@ -1353,6 +1357,7 @@ function App() {
                 {inventoryPage.items.map((item) => (
                   <button
                     className="inventory-row"
+                    data-kind={item.kind}
                     key={item.id}
                     onClick={() => {
                       navigate("collection", item.collectionId);
@@ -1399,9 +1404,7 @@ function App() {
                     </span>
                     <span>
                       <small className="inventory-mobile-label">Listing</small>
-                      <b
-                        className={`status ${item.listingState === "posted" ? "status-available" : ""}`}
-                      >
+                      <b className={`status listing-status status-${item.listingState || "none"}`}>
                         {item.listingState || "none"}
                       </b>
                     </span>
@@ -1440,7 +1443,7 @@ function App() {
           </div>
         )}
         {view === "collection" && (
-          <div className="page">
+          <div className="page" data-view="collection">
             <div className="page-head">
               <div>
                 <button className="breadcrumb" onClick={() => navigate("overview")}>
@@ -1523,15 +1526,18 @@ function App() {
           </div>
         )}
         {view === "account" && (
-          <div className="page account-page">
+          <div className="page account-page" data-view="account">
             <div className="page-head">
               <div>
                 <p className="eyebrow">Settings</p>
                 <h1>Account & preferences</h1>
               </div>
             </div>
-            <section className="panel">
-              <h2>Appearance</h2>
+            <section className="panel account-section account-appearance">
+              <h2 className="panel-title">
+                <Icon name="screen" size={20} />
+                Appearance
+              </h2>
               <p className="muted">Choose how Shoal Catalog looks when you sign in.</p>
               <fieldset className="theme-options">
                 <legend className="sr-only">Theme preference</legend>
@@ -1539,6 +1545,7 @@ function App() {
                   <button
                     key={theme}
                     className={`theme-option${account?.theme === theme ? " selected" : ""}`}
+                    data-theme-option={theme}
                     onClick={() => void saveTheme(theme)}
                     disabled={busy}
                     aria-pressed={account?.theme === theme}
@@ -1562,8 +1569,11 @@ function App() {
               </fieldset>
               <p className="hint">Auto follows your device's appearance setting.</p>
             </section>
-            <section className="panel">
-              <h2>Account</h2>
+            <section className="panel account-section account-identity">
+              <h2 className="panel-title">
+                <Icon name="account" size={20} />
+                Account
+              </h2>
               <p className="muted">
                 Update your username or password. Enter your current password to save.
               </p>
@@ -1602,13 +1612,16 @@ function App() {
                 </div>
               </form>
             </section>
-            <section className="panel">
-              <h2>Archive</h2>
+            <section className="panel account-section account-archive">
+              <h2 className="panel-title">
+                <Icon name="archive" size={20} />
+                Archive
+              </h2>
               <p className="muted">
                 Download a full backup or import a Shoal Catalog archive into this account.
               </p>
               <div className="archive-actions">
-                <a className="button secondary" href="/api/archive" download>
+                <a className="button secondary tone-warm" href="/api/archive" download>
                   <Icon name="download" />
                   Download archive
                 </a>

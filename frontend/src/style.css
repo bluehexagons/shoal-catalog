@@ -29,6 +29,9 @@
   --sidebar: #123d45;
   --sidebar-ink: #eaf6f3;
   --sidebar-muted: #aecbc9;
+  --sidebar-warm: #e4c18a;
+  --sidebar-violet: #d7c5e6;
+  --sidebar-teal: #9fe4dc;
   --danger: #a8483d;
   --danger-wash: #fff0eb;
   --scrim: rgb(4 24 29 / 48%);
@@ -301,23 +304,43 @@ h3 {
 .nav-link > .ui-icon {
   color: var(--sidebar-muted);
 }
+.nav-overview {
+  --nav-accent: var(--sidebar-warm);
+}
+.nav-inventory {
+  --nav-accent: var(--sidebar-violet);
+}
+.nav-account {
+  --nav-accent: var(--sidebar-teal);
+}
+.nav-overview > .ui-icon,
+.nav-inventory > .ui-icon,
+.nav-account > .ui-icon {
+  color: var(--nav-accent);
+}
 .nav-compact {
   display: none;
 }
 .nav-link.current > .ui-icon,
 .nav-link:hover > .ui-icon {
-  color: #9fe4dc;
+  color: var(--nav-accent, var(--sidebar-teal));
 }
 .sidebar :where(button, a):focus-visible {
-  outline-color: #9fe4dc;
+  outline-color: var(--sidebar-teal);
 }
 .nav-link:hover,
 .nav-link.current {
   background: rgb(255 255 255 / 11%);
 }
 .nav-link.current {
-  box-shadow: inset 3px 0 0 #76d6ca;
+  box-shadow: inset 3px 0 0 var(--nav-accent, var(--sidebar-teal));
   font-weight: 700;
+}
+.nav-heading span {
+  color: var(--sidebar-warm);
+  background: rgb(228 193 138 / 12%);
+  border-radius: 999px;
+  padding: 0.1rem 0.4rem;
 }
 .collection-link span {
   flex: 1;
@@ -377,6 +400,14 @@ h3 {
 .button.secondary:hover {
   background: var(--strong);
 }
+.button.secondary.tone-warm {
+  color: var(--warm);
+  background: var(--warm-wash);
+  border-color: var(--warm-line);
+}
+.button.secondary.tone-warm:hover {
+  background: var(--warm-surface);
+}
 .button.quiet {
   color: var(--ink);
   background: transparent;
@@ -403,22 +434,56 @@ h3 {
   min-width: 0;
 }
 .page {
+  --page-accent: var(--accent-strong);
+  --page-wash: var(--accent-wash);
+  --page-surface: var(--accent-surface);
+  --page-line: var(--line);
   max-width: 1340px;
   margin: 0 auto;
   padding: clamp(2rem, 4vw, 4rem);
 }
+.page[data-view="overview"] {
+  --page-accent: var(--warm);
+  --page-wash: var(--warm-wash);
+  --page-surface: var(--warm-surface);
+  --page-line: var(--warm-line);
+}
+.page[data-view="inventory"],
+.page[data-view="account"] {
+  --page-accent: var(--violet);
+  --page-wash: var(--violet-wash);
+  --page-surface: var(--violet-surface);
+  --page-line: var(--violet-line);
+}
 .page-head {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 1.5rem;
-  margin-bottom: 2.7rem;
+  margin-bottom: 2.3rem;
+  padding-bottom: 1.3rem;
+  border-bottom: 1px solid var(--page-line);
+}
+.page-head::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 60px;
+  height: 3px;
+  background: var(--page-accent);
+  border-radius: 99px;
 }
 .page-head p:last-child {
   margin-bottom: 0;
 }
 .eyebrow {
-  color: var(--accent-strong);
+  width: fit-content;
+  color: var(--page-accent, var(--accent-strong));
+  background: var(--page-wash, var(--accent-wash));
+  border-radius: 999px;
+  padding: 0.35rem 0.6rem;
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.7rem;
@@ -436,11 +501,18 @@ h3 {
 .section-head h3 {
   margin: 0;
 }
+.page .section-title > .ui-icon {
+  color: var(--page-accent);
+}
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 1.5rem;
+}
+.compact-form {
+  background: var(--violet-surface);
+  border-color: var(--violet-line);
 }
 .collection-grid {
   display: grid;
@@ -527,8 +599,12 @@ h3 {
   padding: 5rem 1rem;
   color: var(--muted);
 }
+.page .empty.panel {
+  background: var(--page-surface);
+  border-color: var(--page-line);
+}
 .empty svg {
-  color: var(--accent);
+  color: var(--page-accent, var(--accent));
   margin-bottom: 0.7rem;
 }
 .empty h2 {
@@ -671,6 +747,8 @@ h3 {
 }
 .item-card[data-kind="Video game"],
 .item-card[data-kind="Merchandise"],
+.inventory-row[data-kind="Video game"],
+.inventory-row[data-kind="Merchandise"],
 .drawer[data-kind="Video game"],
 .drawer[data-kind="Merchandise"] {
   --kind-ink: var(--violet);
@@ -678,6 +756,7 @@ h3 {
   --kind-surface: var(--violet-surface);
 }
 .item-card[data-kind="Other"],
+.inventory-row[data-kind="Other"],
 .drawer[data-kind="Other"] {
   --kind-ink: var(--accent-strong);
   --kind-wash: var(--accent-wash);
@@ -752,13 +831,24 @@ h3 {
   color: var(--accent-strong);
   background: var(--accent-wash);
 }
+.status-owned,
+.listing-status.status-draft {
+  color: var(--warm);
+  background: var(--warm-wash);
+}
 .status-reserved {
   color: var(--warm);
   background: var(--warm-wash);
 }
-.status-traded {
+.status-traded,
+.status-sold,
+.listing-status.status-ready {
   color: var(--violet);
   background: var(--violet-wash);
+}
+.listing-status.status-posted {
+  color: var(--accent-strong);
+  background: var(--accent-wash);
 }
 .account-page {
   max-width: 1000px;
@@ -770,6 +860,35 @@ h3 {
   margin-bottom: 1.35rem;
   font-size: 0.89rem;
 }
+.account-section {
+  --section-ink: var(--accent-strong);
+  --section-wash: var(--accent-wash);
+  --section-line: var(--line);
+  border-top: 3px solid var(--section-line);
+}
+.account-appearance {
+  --section-ink: var(--violet);
+  --section-wash: var(--violet-wash);
+  --section-line: var(--violet-line);
+}
+.account-archive {
+  --section-ink: var(--warm);
+  --section-wash: var(--warm-wash);
+  --section-line: var(--warm-line);
+}
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.panel-title > .ui-icon {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 9px;
+  color: var(--section-ink);
+  background: var(--section-wash);
+}
 .theme-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -780,6 +899,10 @@ h3 {
   padding: 0;
 }
 .theme-option {
+  --option-ink: var(--accent-strong);
+  --option-wash: var(--accent-wash);
+  --option-surface: var(--accent-surface);
+  --option-line: var(--line);
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
@@ -790,14 +913,30 @@ h3 {
   border-radius: 10px;
   padding: 1rem;
 }
+.theme-option[data-theme-option="light"] {
+  --option-ink: var(--warm);
+  --option-wash: var(--warm-wash);
+  --option-surface: var(--warm-surface);
+  --option-line: var(--warm-line);
+}
+.theme-option[data-theme-option="dark"] {
+  --option-ink: var(--violet);
+  --option-wash: var(--violet-wash);
+  --option-surface: var(--violet-surface);
+  --option-line: var(--violet-line);
+}
 .theme-option > .ui-icon {
-  color: var(--accent-strong);
+  box-sizing: content-box;
+  padding: 0.5rem;
+  border-radius: 9px;
+  color: var(--option-ink);
+  background: var(--option-wash);
   margin-bottom: 0.35rem;
 }
 .theme-option.selected {
-  border-color: var(--accent);
-  background: var(--accent-wash);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--option-line);
+  background: var(--option-surface);
+  box-shadow: inset 0 0 0 1px var(--option-line);
 }
 .theme-option small {
   color: var(--muted);
@@ -1211,9 +1350,11 @@ h3 {
 }
 .inventory-filters {
   margin-bottom: 1.5rem;
+  background: var(--violet-surface);
+  border-color: var(--violet-line);
 }
 .inventory-filters .form-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(190px, 1.4fr) repeat(4, minmax(0, 1fr));
 }
 .inventory-summary {
   display: flex;
@@ -1246,14 +1387,16 @@ h3 {
   text-align: left;
 }
 .inventory-table-head {
-  background: var(--soft);
-  color: var(--muted);
+  background: var(--violet-wash);
+  color: var(--violet);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 0.66rem;
   font-weight: 800;
 }
 .inventory-row {
+  --kind-ink: var(--warm);
+  --kind-surface: var(--warm-surface);
   width: 100%;
   border: 0;
   border-top: 1px solid var(--line);
@@ -1262,7 +1405,7 @@ h3 {
   font-size: 0.8rem;
 }
 .inventory-row:hover {
-  background: var(--soft);
+  background: var(--violet-surface);
 }
 .inventory-row > span:not(.inventory-item) {
   overflow: hidden;
@@ -1299,8 +1442,8 @@ h3 {
   display: grid;
   place-items: center;
   border-radius: 6px;
-  background: var(--soft);
-  color: var(--accent);
+  background: var(--kind-surface, var(--accent-surface));
+  color: var(--kind-ink, var(--accent-strong));
   overflow: hidden;
 }
 .inventory-thumb img {
