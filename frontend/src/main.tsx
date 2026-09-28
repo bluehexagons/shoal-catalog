@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Icon, type IconName } from "./icons";
 import "./style.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -192,6 +193,14 @@ function variantLabel(item: Item): string {
     .join(" · ");
 }
 
+function itemIcon(kind: string): IconName {
+  if (kind === "Trading card" || kind === "Graded card") return "card";
+  if (kind === "Video game") return "gamepad";
+  if (kind === "Sealed product") return "package";
+  if (kind === "Merchandise") return "tag";
+  return "inventory";
+}
+
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData))
@@ -293,7 +302,10 @@ function ListingPanel({
   }
   return (
     <section className="listing-section">
-      <h3>Listing draft</h3>
+      <h3 className="section-title">
+        <Icon name="tag" size={19} />
+        Listing draft
+      </h3>
       <p className="muted small-copy">
         Prepare listing text and select the photos to share. Marking a listing as posted records its
         status here; it does not publish it.
@@ -392,10 +404,12 @@ function ListingPanel({
           </fieldset>
           <div className="drawer-actions">
             <button className="button primary" disabled={busy}>
+              <Icon name="check" />
               Save listing
             </button>
             {listing.id && !dirty && listing.photoIds.length > 0 && (
               <a className="button secondary" href={`/api/items/${item.id}/listing.zip`} download>
+                <Icon name="download" />
                 Download listing packet
               </a>
             )}
@@ -469,7 +483,10 @@ function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
 
   return (
     <section className="sales-section">
-      <h3>Sales</h3>
+      <h3 className="section-title">
+        <Icon name="sale" size={19} />
+        Sales
+      </h3>
       <p className="hint">
         {item.remainingQuantity} of {item.quantity} units remaining. Amounts use {item.currency}.
       </p>
@@ -555,6 +572,7 @@ function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
           {error && <p className="error">{error}</p>}
           <div className="drawer-actions">
             <button className="button primary" disabled={busy}>
+              <Icon name="sale" />
               Record sale
             </button>
           </div>
@@ -1075,13 +1093,17 @@ function App() {
             className={`nav-link${view === "overview" ? " current" : ""}`}
             onClick={() => navigate("overview")}
           >
+            <Icon name="overview" />
             Overview
           </button>
           <button
             className={`nav-link${view === "inventory" ? " current" : ""}`}
             onClick={() => navigate("inventory")}
+            aria-label="Inventory & listings"
           >
-            Inventory & listings
+            <Icon name="inventory" />
+            <span className="nav-full">Inventory & listings</span>
+            <span className="nav-compact">Inventory</span>
           </button>
           <div className="nav-heading">
             Collections <span>{collections.length}</span>
@@ -1094,6 +1116,7 @@ function App() {
                 onClick={() => navigate("collection", c.id)}
                 title={c.name}
               >
+                <Icon name="collection" size={16} />
                 <span>{c.name}</span>
                 <small>{c.count}</small>
               </button>
@@ -1102,8 +1125,11 @@ function App() {
           <button
             className={`nav-link${view === "account" ? " current" : ""}`}
             onClick={() => navigate("account")}
+            aria-label="Account & preferences"
           >
-            Account & preferences
+            <Icon name="account" />
+            <span className="nav-full">Account & preferences</span>
+            <span className="nav-compact">Account</span>
           </button>
         </nav>
         <div className="sidebar-bottom">
@@ -1111,6 +1137,7 @@ function App() {
             Signed in as <strong>{account?.username ?? session.username}</strong>
           </div>
           <button className="button signout" onClick={signOut} disabled={busy}>
+            <Icon name="signOut" />
             Sign out
           </button>
         </div>
@@ -1118,17 +1145,19 @@ function App() {
       <main className="main-area">
         {error && (
           <div className="banner error" role="alert">
+            <Icon name="alert" />
             {error}
             <button onClick={() => setError("")} aria-label="Dismiss error">
-              ×
+              <Icon name="close" size={16} />
             </button>
           </div>
         )}
         {notice && (
           <output className="banner notice">
+            <Icon name="check" />
             {notice}
             <button onClick={() => setNotice("")} aria-label="Dismiss message">
-              ×
+              <Icon name="close" size={16} />
             </button>
           </output>
         )}
@@ -1144,6 +1173,7 @@ function App() {
                 </p>
               </div>
               <button className="button primary" onClick={() => setShowCollectionForm(true)}>
+                <Icon name="plus" />
                 New collection
               </button>
             </div>
@@ -1169,6 +1199,7 @@ function App() {
                 </div>
                 <div className="actions">
                   <button className="button primary" disabled={busy}>
+                    <Icon name="plus" />
                     Create collection
                   </button>
                   <button
@@ -1186,7 +1217,7 @@ function App() {
             </div>
             {collections.length === 0 ? (
               <div className="empty panel">
-                <BrandMark size={45} />
+                <Icon name="collection" size={45} />
                 <h2>No collections yet</h2>
                 <p>Create a collection to start recording items.</p>
               </div>
@@ -1199,13 +1230,13 @@ function App() {
                     onClick={() => navigate("collection", c.id)}
                   >
                     <span className="collection-glyph">
-                      <BrandMark size={29} />
+                      <Icon name="collection" size={25} />
                     </span>
                     <strong>{c.name}</strong>
                     <span className="muted">{c.description || "No description"}</span>
                     <span className="card-foot">
                       {c.count} {c.count === 1 ? "item" : "items"}
-                      <span aria-hidden="true">→</span>
+                      <Icon name="arrowRight" size={18} />
                     </span>
                   </button>
                 ))}
@@ -1227,11 +1258,14 @@ function App() {
             <div className="panel inventory-filters">
               <div className="form-grid">
                 <Field label="Search">
-                  <input
-                    placeholder="Title, SKU, or detail"
-                    value={inventoryFilters.q}
-                    onChange={(e) => updateInventoryFilter("q", e.target.value)}
-                  />
+                  <span className="input-with-icon">
+                    <Icon name="search" size={18} />
+                    <input
+                      placeholder="Title, SKU, or detail"
+                      value={inventoryFilters.q}
+                      onChange={(e) => updateInventoryFilter("q", e.target.value)}
+                    />
+                  </span>
                 </Field>
                 <Field label="Collection">
                   <select
@@ -1301,7 +1335,7 @@ function App() {
               <output className="empty panel">Loading inventory…</output>
             ) : !inventoryPage || inventoryPage.items.length === 0 ? (
               <div className="empty panel">
-                <BrandMark size={45} />
+                <Icon name="inventory" size={45} />
                 <h2>No matching items</h2>
                 <p>Change the filters or add items to a collection.</p>
               </div>
@@ -1330,7 +1364,7 @@ function App() {
                         {item.photos[0] ? (
                           <img src={item.photos[0].url} alt="" />
                         ) : (
-                          <BrandMark size={22} />
+                          <Icon name={itemIcon(item.kind)} size={22} />
                         )}
                       </span>
                       <span>
@@ -1410,6 +1444,7 @@ function App() {
             <div className="page-head">
               <div>
                 <button className="breadcrumb" onClick={() => navigate("overview")}>
+                  <Icon name="arrowLeft" size={15} />
                   Collections
                 </button>
                 <h1>{active?.name ?? "Collection"}</h1>
@@ -1423,12 +1458,14 @@ function App() {
                   setEditor("new");
                 }}
               >
+                <Icon name="plus" />
                 Add item
               </button>
             </div>
             <div className="toolbar">
               <label className="search">
                 <span className="sr-only">Search items</span>
+                <Icon name="search" size={18} />
                 <input
                   placeholder="Search title, notes, or details"
                   value={query}
@@ -1448,7 +1485,7 @@ function App() {
               <output className="empty panel">Loading items…</output>
             ) : items.length === 0 ? (
               <div className="empty panel">
-                <BrandMark size={45} />
+                <Icon name="card" size={45} />
                 <h2>{query ? "No matching items" : "No items yet"}</h2>
                 <p>{query ? "Try a different search." : "Add an item to this collection."}</p>
               </div>
@@ -1464,7 +1501,7 @@ function App() {
                       {item.photos[0] ? (
                         <img src={item.photos[0].url} alt="" />
                       ) : (
-                        <BrandMark size={48} />
+                        <Icon name={itemIcon(item.kind)} size={48} />
                       )}
                     </div>
                     <div className="item-card-body">
@@ -1505,6 +1542,10 @@ function App() {
                     disabled={busy}
                     aria-pressed={account?.theme === theme}
                   >
+                    <Icon
+                      name={theme === "auto" ? "screen" : theme === "light" ? "sun" : "moon"}
+                      size={21}
+                    />
                     <strong>
                       {theme === "auto" ? "Auto" : theme === "light" ? "Light" : "Dark"}
                     </strong>
@@ -1518,6 +1559,7 @@ function App() {
                   </button>
                 ))}
               </fieldset>
+              <p className="hint">Auto follows your device's appearance setting.</p>
             </section>
             <section className="panel">
               <h2>Account</h2>
@@ -1566,6 +1608,7 @@ function App() {
               </p>
               <div className="archive-actions">
                 <a className="button secondary" href="/api/archive" download>
+                  <Icon name="download" />
                   Download archive
                 </a>
                 <form onSubmit={importArchive} className="archive-import">
@@ -1579,6 +1622,7 @@ function App() {
                     />
                   </Field>
                   <button className="button primary" disabled={busy || !archiveFile}>
+                    <Icon name="upload" />
                     Import archive
                   </button>
                 </form>
@@ -1614,7 +1658,7 @@ function App() {
                 </h2>
               </div>
               <button className="icon-button" onClick={closeDrawer} aria-label="Close">
-                ×
+                <Icon name="close" size={19} />
               </button>
             </div>
             {editor ? (
@@ -1688,7 +1732,8 @@ function App() {
                       className="text-button"
                       onClick={() => setShowLocationForm(!showLocationForm)}
                     >
-                      + Add location
+                      <Icon name="plus" size={15} />
+                      Add location
                     </button>
                   </div>
                 </div>
@@ -1707,6 +1752,7 @@ function App() {
                       onClick={() => void createLocation()}
                       disabled={busy || !newLocationName.trim()}
                     >
+                      <Icon name="plus" />
                       Create
                     </button>
                   </div>
@@ -1802,6 +1848,7 @@ function App() {
                 </Field>
                 <div className="drawer-actions">
                   <button className="button primary" disabled={busy}>
+                    <Icon name={editor === "new" ? "plus" : "check"} />
                     {editor === "new" ? "Add item" : "Save changes"}
                   </button>
                   <button
@@ -1820,7 +1867,7 @@ function App() {
                     {selected.photos[0] ? (
                       <img src={selected.photos[0].url} alt={selected.title} />
                     ) : (
-                      <BrandMark size={60} />
+                      <Icon name={itemIcon(selected.kind)} size={60} />
                     )}
                   </div>
                   <div className="detail-top">
@@ -1873,9 +1920,13 @@ function App() {
                   </dl>
                   <section className="related-section">
                     <div className="section-head">
-                      <h3>Copies and variants</h3>
+                      <h3 className="section-title">
+                        <Icon name="copy" size={19} />
+                        Copies and variants
+                      </h3>
                       <button className="text-button" onClick={addRelatedCopy}>
-                        + Add copy or variant
+                        <Icon name="copy" size={16} />
+                        Add copy or variant
                       </button>
                     </div>
                     <p className="hint">
@@ -1894,7 +1945,7 @@ function App() {
                             {copy.photos[0] ? (
                               <img src={copy.photos[0].url} alt="" />
                             ) : (
-                              <BrandMark size={22} />
+                              <Icon name={itemIcon(copy.kind)} size={22} />
                             )}
                           </span>
                           <span>
@@ -1922,9 +1973,13 @@ function App() {
                   )}
                   <section className="photos-section">
                     <div className="section-head">
-                      <h3>Photos</h3>
+                      <h3 className="section-title">
+                        <Icon name="photo" size={19} />
+                        Photos
+                      </h3>
                       {selected.photos.length > 0 && (
                         <a href={`/api/items/${selected.id}/photos.zip`} className="text-button">
+                          <Icon name="download" size={16} />
                           Download all (.zip)
                         </a>
                       )}
@@ -1936,6 +1991,7 @@ function App() {
                             <img src={photo.url} alt="" />
                             <span title={photo.name}>{photo.name}</span>
                             <a href={`${photo.url}?download=1`} download={photo.name}>
+                              <Icon name="download" size={14} />
                               Download
                             </a>
                           </div>
@@ -1947,6 +2003,7 @@ function App() {
                         <input name="photo" type="file" accept="image/jpeg,image/png" required />
                       </Field>
                       <button className="button secondary" disabled={busy}>
+                        <Icon name="upload" />
                         Upload photo
                       </button>
                     </form>
@@ -2005,9 +2062,11 @@ function App() {
                         setEditor("edit");
                       }}
                     >
+                      <Icon name="edit" />
                       Edit item
                     </button>
                     <button className="button danger" onClick={archiveItem} disabled={busy}>
+                      <Icon name="archive" />
                       Archive item
                     </button>
                   </div>
