@@ -43,17 +43,18 @@ type authFailure struct {
 	Until time.Time
 }
 type Item struct {
-	ID           string  `json:"id"`
-	CollectionID string  `json:"collectionId"`
-	Title        string  `json:"title"`
-	Kind         string  `json:"kind"`
-	Condition    string  `json:"condition"`
-	Status       string  `json:"status"`
-	LocationID   string  `json:"locationId"`
-	Notes        string  `json:"notes"`
-	Quantity     int     `json:"quantity"`
-	CreatedAt    string  `json:"createdAt"`
-	Photos       []Photo `json:"photos"`
+	ID           string            `json:"id"`
+	CollectionID string            `json:"collectionId"`
+	Title        string            `json:"title"`
+	Kind         string            `json:"kind"`
+	Condition    string            `json:"condition"`
+	Status       string            `json:"status"`
+	LocationID   string            `json:"locationId"`
+	Notes        string            `json:"notes"`
+	Quantity     int               `json:"quantity"`
+	CreatedAt    string            `json:"createdAt"`
+	Photos       []Photo           `json:"photos"`
+	Details      map[string]string `json:"details"`
 }
 type Photo struct {
 	ID   string `json:"id"`
@@ -126,6 +127,8 @@ func Run() error {
 	mux.HandleFunc("POST /api/setup", s.setup)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.auth(s.logout))
+	mux.HandleFunc("GET /api/account", s.auth(s.account))
+	mux.HandleFunc("PATCH /api/account", s.auth(s.account))
 	mux.HandleFunc("GET /api/collections", s.auth(s.collections))
 	mux.HandleFunc("POST /api/collections", s.auth(s.collections))
 	mux.HandleFunc("GET /api/collections/{id}/items", s.auth(s.items))
@@ -137,7 +140,9 @@ func Run() error {
 	mux.HandleFunc("DELETE /api/items/{id}", s.auth(s.item))
 	mux.HandleFunc("POST /api/items/{id}/photos", s.auth(s.upload))
 	mux.HandleFunc("GET /api/photos/{id}", s.auth(s.photo))
+	mux.HandleFunc("GET /api/items/{id}/photos.zip", s.auth(s.downloadItemPhotos))
 	mux.HandleFunc("GET /api/archive", s.auth(s.archive))
+	mux.HandleFunc("POST /api/archive/import", s.auth(s.importArchive))
 	mux.HandleFunc("/", s.frontend)
 	addr := env("LISTEN_ADDR", "127.0.0.1:8080")
 	log.Printf("Shoal Catalog listening on %s", addr)
@@ -155,7 +160,7 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database schema version %d", version)
 	}
 	_, e := db.Exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL);
@@ -169,8 +174,29 @@ func migrate(db *sql.DB) error {
 	if e != nil {
 		return e
 	}
-	_, e = db.Exec(`PRAGMA user_version=1`)
-	return e
+	if version == 0 {
+		if _, e = db.Exec(`PRAGMA user_version=1`); e != nil {
+			return e
+		}
+	}
+	if version <= 1 {
+		tx, e := db.Begin()
+		if e != nil {
+			return e
+		}
+		defer tx.Rollback()
+		if _, e = tx.Exec(`ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'auto'`); e != nil {
+			return e
+		}
+		if _, e = tx.Exec(`ALTER TABLE items ADD COLUMN details_json TEXT NOT NULL DEFAULT '{}'`); e != nil {
+			return e
+		}
+		if _, e = tx.Exec(`PRAGMA user_version=2`); e != nil {
+			return e
+		}
+		return tx.Commit()
+	}
+	return nil
 }
 func security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +315,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := id()
-	if _, e = tx.Exec(`INSERT INTO users VALUES(?,?,?)`, uid, strings.TrimSpace(x.Username), passwordHash(x.Password)); e != nil {
+	if _, e = tx.Exec(`INSERT INTO users(id,username,password_hash) VALUES(?,?,?)`, uid, strings.TrimSpace(x.Username), passwordHash(x.Password)); e != nil {
 		fail(w, 400, "username unavailable")
 		return
 	}
@@ -489,8 +515,14 @@ func (s *Server) locations(w http.ResponseWriter, r *http.Request) {
 }
 func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	var i Item
-	var photoID string
-	e := row.Scan(&i.ID, &i.CollectionID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.CreatedAt, &photoID)
+	var photoID, detailsJSON string
+	e := row.Scan(&i.ID, &i.CollectionID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.CreatedAt, &photoID, &detailsJSON)
+	if e == nil {
+		e = json.Unmarshal([]byte(detailsJSON), &i.Details)
+	}
+	if i.Details == nil {
+		i.Details = map[string]string{}
+	}
 	i.Photos = []Photo{}
 	if photoID != "" {
 		i.Photos = append(i.Photos, Photo{ID: photoID, URL: "/api/photos/" + photoID})
@@ -498,7 +530,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	return i, e
 }
 
-const itemSelect = `SELECT id,collection_id,title,kind,condition,status,COALESCE(location_id,''),notes,quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),'') FROM items`
+const itemSelect = `SELECT id,collection_id,title,kind,condition,status,COALESCE(location_id,''),notes,quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),''),details_json FROM items`
 
 func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("id")
@@ -524,7 +556,8 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		_, e = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at) VALUES(?,?,?,?,?,?,NULLIF(?,''),?,?,?)`, i.ID, cid, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, i.CreatedAt)
+		detailsJSON, _ := json.Marshal(i.Details)
+		_, e = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,details_json) VALUES(?,?,?,?,?,?,NULLIF(?,''),?,?,?,?)`, i.ID, cid, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, i.CreatedAt, string(detailsJSON))
 		if e == nil {
 			e = insertEvent(r.Context(), tx, i.ID, "created", i.Title)
 		}
@@ -545,7 +578,7 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
-	rows, e := s.db.QueryContext(r.Context(), itemSelect+` WHERE collection_id=? AND archived_at IS NULL AND (title LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\') ORDER BY created_at DESC LIMIT 200`, cid, pattern, pattern, pattern)
+	rows, e := s.db.QueryContext(r.Context(), itemSelect+` WHERE collection_id=? AND archived_at IS NULL AND (title LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\') ORDER BY created_at DESC LIMIT 200`, cid, pattern, pattern, pattern, pattern)
 	if e != nil {
 		fail(w, 500, "database error")
 		return
@@ -565,6 +598,26 @@ func (s *Server) validateItem(r *http.Request, cid string, i *Item) string {
 	i.Kind = strings.TrimSpace(i.Kind)
 	if i.Title == "" || len(i.Title) > 160 || i.Kind == "" || len(i.Kind) > 80 || len(i.Condition) > 100 || len(i.Notes) > 10000 || i.Quantity < 1 || i.Quantity > 1000000 {
 		return "invalid item details"
+	}
+	if i.Details == nil {
+		i.Details = map[string]string{}
+	}
+	if len(i.Details) > 24 {
+		return "too many item details"
+	}
+	for key, value := range i.Details {
+		if len(key) < 1 || len(key) > 40 || len(value) > 200 {
+			return "invalid item detail"
+		}
+		for _, char := range key {
+			if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '_' || char == '-') {
+				return "invalid item detail key"
+			}
+		}
+	}
+	encodedDetails, _ := json.Marshal(i.Details)
+	if len(encodedDetails) > 4096 {
+		return "item details are too long"
 	}
 	if i.Status == "" {
 		i.Status = "owned"
@@ -621,7 +674,8 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		_, e = tx.ExecContext(r.Context(), `UPDATE items SET title=?,kind=?,condition=?,status=?,location_id=NULLIF(?,''),notes=?,quantity=? WHERE id=?`, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, iid)
+		detailsJSON, _ := json.Marshal(i.Details)
+		_, e = tx.ExecContext(r.Context(), `UPDATE items SET title=?,kind=?,condition=?,status=?,location_id=NULLIF(?,''),notes=?,quantity=?,details_json=? WHERE id=?`, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, string(detailsJSON), iid)
 		if e == nil && old.LocationID != i.LocationID {
 			e = insertEvent(r.Context(), tx, iid, "moved", old.LocationID+" -> "+i.LocationID)
 		}
@@ -757,15 +811,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 201, p)
 }
 func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
-	var hashValue, kind string
-	e := s.db.QueryRowContext(r.Context(), `SELECT p.object_hash,p.mime FROM photos p JOIN items i ON i.id=p.item_id JOIN collections c ON c.id=i.collection_id WHERE p.id=? AND c.owner_id=?`, r.PathValue("id"), s.userID(r)).Scan(&hashValue, &kind)
+	var hashValue, kind, name string
+	e := s.db.QueryRowContext(r.Context(), `SELECT p.object_hash,p.mime,p.name FROM photos p JOIN items i ON i.id=p.item_id JOIN collections c ON c.id=i.collection_id WHERE p.id=? AND c.owner_id=?`, r.PathValue("id"), s.userID(r)).Scan(&hashValue, &kind, &name)
 	if e != nil || len(hashValue) != 64 {
 		fail(w, 404, "photo not found")
 		return
 	}
 	path := filepath.Join(s.dataDir, "objects", hashValue[:2], hashValue[2:4], hashValue)
 	w.Header().Set("Content-Type", kind)
-	w.Header().Set("Content-Disposition", "inline")
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeDownloadName(name)}))
+	} else {
+		w.Header().Set("Content-Disposition", "inline")
+	}
 	http.ServeFile(w, r, path)
 }
 func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {

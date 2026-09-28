@@ -28,7 +28,7 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`INSERT INTO users VALUES('u','owner','hash'); INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z'); INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','First card','Trading card','2026-01-01T00:00:00Z')`)
+	_, err = db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('u','owner','hash'); INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z'); INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','First card','Trading card','2026-01-01T00:00:00Z')`)
 	if err != nil {
 		t.Fatal(err)
 	}

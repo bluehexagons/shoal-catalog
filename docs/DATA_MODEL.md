@@ -144,6 +144,12 @@ subset intended for sharing.
 
 ## Full archive format
 
+The current UI can import a full archive as additional collections. This
+validated recovery-data path assigns new IDs and preserves item history and
+photos, but it does not deduplicate repeat imports. JSON/CSV interoperability
+imports described above are separate planned workflows with stable-ID conflict
+handling.
+
 A complete export is a portable `cardhoard-archive-v1` ZIP or tar archive:
 
 ```text

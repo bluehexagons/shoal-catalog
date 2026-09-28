@@ -19,7 +19,7 @@ func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO users VALUES('u','owner',?); INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z')`, passwordHash("old-password-123")); err != nil {
+	if _, err = db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('u','owner',?); INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z')`, passwordHash("old-password-123")); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {

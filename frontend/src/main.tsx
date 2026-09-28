@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-type Session = { configured: boolean; authenticated: boolean; username: string };
+type Theme = "auto" | "light" | "dark";
+type Session = { configured: boolean; authenticated: boolean; username?: string };
+type Account = { username: string; theme: Theme };
 type Collection = { id: string; name: string; description: string; count: number };
 type Location = { id: string; name: string };
 type Photo = { id: string; name: string; url: string };
@@ -17,13 +19,82 @@ type Item = {
   notes: string;
   quantity: number;
   createdAt: string;
+  details: Record<string, string>;
   photos: Photo[];
 };
-type ItemInput = Pick<
+type ItemDraft = Pick<
   Item,
-  "title" | "kind" | "condition" | "status" | "locationId" | "notes" | "quantity"
+  "title" | "kind" | "condition" | "status" | "locationId" | "notes" | "quantity" | "details"
 >;
-const blankItem: ItemInput = {
+type View = "overview" | "collection" | "account";
+type ImportResult = { collections: number; items: number; photos: number };
+
+const kinds = [
+  "Trading card",
+  "Graded card",
+  "Sealed product",
+  "Video game",
+  "Merchandise",
+  "Other",
+];
+const statuses = ["owned", "available", "reserved", "sold", "traded"];
+const detailFields: Record<string, [string, string][]> = {
+  "Trading card": [
+    ["franchise", "Game / franchise"],
+    ["set", "Set"],
+    ["cardNumber", "Card number"],
+    ["rarity", "Rarity"],
+    ["finish", "Finish / variant"],
+    ["language", "Language"],
+    ["edition", "Edition"],
+    ["year", "Year"],
+  ],
+  "Graded card": [
+    ["franchise", "Game / franchise"],
+    ["set", "Set"],
+    ["cardNumber", "Card number"],
+    ["rarity", "Rarity"],
+    ["finish", "Finish / variant"],
+    ["language", "Language"],
+    ["grader", "Grader"],
+    ["grade", "Grade"],
+    ["certNumber", "Certificate number"],
+  ],
+  "Sealed product": [
+    ["franchise", "Game / franchise"],
+    ["set", "Set / series"],
+    ["edition", "Edition"],
+    ["language", "Language"],
+    ["year", "Year"],
+  ],
+  "Video game": [
+    ["platform", "Platform"],
+    ["region", "Region"],
+    ["edition", "Edition"],
+    ["publisher", "Publisher"],
+    ["year", "Release year"],
+    ["completeness", "Completeness"],
+    ["serial", "Serial / product code"],
+  ],
+  Merchandise: [
+    ["franchise", "Franchise"],
+    ["manufacturer", "Manufacturer"],
+    ["series", "Series"],
+    ["year", "Year"],
+    ["identifier", "Identifier"],
+  ],
+  Other: [
+    ["franchise", "Franchise"],
+    ["year", "Year"],
+    ["identifier", "Identifier"],
+  ],
+};
+const commonFields: [string, string][] = [
+  ["acquiredFrom", "Acquired from"],
+  ["acquiredOn", "Acquired on"],
+  ["identifier", "Identifier / SKU"],
+];
+const emptyDraft = (): ItemDraft => ({
   title: "",
   kind: "Trading card",
   condition: "",
@@ -31,691 +102,1028 @@ const blankItem: ItemInput = {
   locationId: "",
   notes: "",
   quantity: 1,
-};
+  details: {},
+});
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    credentials: "same-origin",
-    ...options,
-    headers: options.body instanceof FormData ? undefined : { "Content-Type": "application/json" },
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: "Request failed" }));
-    throw new Error(body.error || "Request failed");
+  const headers = new Headers(options.headers);
+  if (options.body && !(options.body instanceof FormData))
+    headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { ...options, headers, credentials: "same-origin" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(
+      typeof body.error === "string" ? body.error : `Request failed (${response.status})`,
+    );
   }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
 }
-const post = <T,>(path: string, value: unknown) =>
-  api<T>(path, { method: "POST", body: JSON.stringify(value) });
+
+function BrandMark({ size = 32 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <path
+        d="M5 17c7-5 13-5 19 0s12 5 19 0M5 25c7-5 13-5 19 0s12 5 19 0M5 33c7-5 13-5 19 0s12 5 19 0"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function Field({
+  label,
+  children,
+  wide = false,
+}: {
+  label: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <label className={`field${wide ? " wide" : ""}`}>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [active, setActive] = useState<string>("");
+  const [view, setView] = useState<View>("overview");
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
-  const [selected, setSelected] = useState<Item | null>(null);
-  const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Item | null>(null);
+  const [editor, setEditor] = useState<"new" | "edit" | null>(null);
+  const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [newCollection, setNewCollection] = useState("");
-  const [newLocation, setNewLocation] = useState("");
-  const [itemForm, setItemForm] = useState<ItemInput>(blankItem);
-  const [authForm, setAuthForm] = useState({ username: "", password: "", token: "" });
+  const [authName, setAuthName] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [setupToken, setSetupToken] = useState("");
+  const [newCollectionName, setNewCollectionName] = useState("");
+  const [newCollectionDescription, setNewCollectionDescription] = useState("");
+  const [showCollectionForm, setShowCollectionForm] = useState(false);
+  const [newLocationName, setNewLocationName] = useState("");
+  const [showLocationForm, setShowLocationForm] = useState(false);
+  const [nextUsername, setNextUsername] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [archiveFile, setArchiveFile] = useState<File | null>(null);
+  const selectedRequest = useRef(0);
+  const collectionRequest = useRef(0);
+
+  const active = collections.find((c) => c.id === activeId) ?? null;
 
   useEffect(() => {
-    api<Session>("/session")
+    api<Session>("/api/session")
       .then(setSession)
       .catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
-    if (session?.authenticated) {
-      api<Collection[]>("/collections")
-        .then(setCollections)
-        .catch((e) => setError(e.message));
-    }
-  }, [session]);
-  useEffect(() => {
-    if (!active) return;
-    api<Location[]>(`/collections/${active}/locations`)
-      .then(setLocations)
+    if (!session?.authenticated) return;
+    api<Collection[]>("/api/collections")
+      .then(setCollections)
       .catch((e) => setError(e.message));
-    const timer = window.setTimeout(() => {
-      api<Item[]>(`/collections/${active}/items?q=${encodeURIComponent(query)}`)
-        .then(setItems)
-        .catch((e) => setError(e.message));
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [active, query]);
+    api<Account>("/api/account")
+      .then((value) => {
+        setAccount(value);
+        setNextUsername(value.username);
+      })
+      .catch((e) => setError(e.message));
+  }, [session?.authenticated]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = account?.theme ?? "auto";
+  }, [account?.theme]);
+  useEffect(() => {
+    if (view !== "collection" || !activeId || !session?.authenticated) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        Promise.all([
+          api<Item[]>(`/api/collections/${activeId}/items?q=${encodeURIComponent(query)}`, {
+            signal: controller.signal,
+          }),
+          api<Location[]>(`/api/collections/${activeId}/locations`, { signal: controller.signal }),
+        ])
+          .then(([found, places]) => {
+            if (!controller.signal.aborted) {
+              setItems(found);
+              setLocations(places);
+              setLoading(false);
+            }
+          })
+          .catch((e) => {
+            if (!controller.signal.aborted) {
+              setError(e.message);
+              setLoading(false);
+            }
+          });
+      },
+      query ? 180 : 0,
+    );
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [activeId, query, view, session?.authenticated]);
 
-  const refreshItems = async () => {
-    if (!active) return;
-    setItems(await api<Item[]>(`/collections/${active}/items?q=${encodeURIComponent(query)}`));
-    setCollections(await api<Collection[]>("/collections"));
-  };
-  const run = async (fn: () => Promise<void>) => {
+  async function act(task: () => Promise<void>) {
     setError("");
+    setNotice("");
     setBusy(true);
     try {
-      await fn();
+      await task();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
       setBusy(false);
     }
-  };
-  const authenticate = (event: FormEvent) => {
+  }
+  async function refreshCollections() {
+    setCollections(await api<Collection[]>("/api/collections"));
+  }
+  async function refreshItems(id = activeId) {
+    if (!id) return;
+    const request = collectionRequest.current;
+    const [found, places] = await Promise.all([
+      api<Item[]>(`/api/collections/${id}/items?q=${encodeURIComponent(query)}`),
+      api<Location[]>(`/api/collections/${id}/locations`),
+    ]);
+    if (collectionRequest.current === request) {
+      setItems(found);
+      setLocations(places);
+    }
+    await refreshCollections();
+  }
+  function navigate(next: View, id: string | null = null) {
+    selectedRequest.current++;
+    collectionRequest.current++;
+    setSelected(null);
+    setEditor(null);
+    setQuery("");
+    setError("");
+    setNotice("");
+    setShowCollectionForm(false);
+    setShowLocationForm(false);
+    setActiveId(id);
+    setView(next);
+    if (next === "collection") {
+      setLoading(true);
+      setItems([]);
+      setLocations([]);
+    }
+  }
+  async function openItem(id: string) {
+    const request = ++selectedRequest.current;
+    setSelected(null);
+    setEditor(null);
+    setError("");
+    try {
+      const item = await api<Item>(`/api/items/${id}`);
+      if (selectedRequest.current === request) setSelected(item);
+    } catch (e) {
+      if (selectedRequest.current === request)
+        setError(e instanceof Error ? e.message : "Could not load item");
+    }
+  }
+  function closeDrawer() {
+    selectedRequest.current++;
+    setSelected(null);
+    setEditor(null);
+  }
+  async function signIn(event: FormEvent) {
     event.preventDefault();
-    void run(async () => {
-      const path = session?.configured ? "/login" : "/setup";
-      await post(
-        path,
-        session?.configured
-          ? { username: authForm.username, password: authForm.password }
-          : authForm,
-      );
-      setSession(await api<Session>("/session"));
+    await act(async () => {
+      const path = session?.configured ? "/api/login" : "/api/setup";
+      await api(path, {
+        method: "POST",
+        body: JSON.stringify(
+          session?.configured
+            ? { username: authName, password: authPassword }
+            : { username: authName, password: authPassword, token: setupToken },
+        ),
+      });
+      setAuthPassword("");
+      setSetupToken("");
+      setSession({ configured: true, authenticated: true, username: authName });
     });
-  };
-  const createCollection = (event: FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      const c = await post<Collection>("/collections", { name: newCollection, description: "" });
-      setCollections(await api<Collection[]>("/collections"));
-      setActive(c.id);
-      setNewCollection("");
+  }
+  async function signOut() {
+    await act(async () => {
+      await api("/api/logout", { method: "POST" });
+      selectedRequest.current++;
+      setSession({ configured: true, authenticated: false });
+      setAccount(null);
+      setCollections([]);
+      setItems([]);
+      setLocations([]);
+      setView("overview");
+      setActiveId(null);
+      setSelected(null);
+      setEditor(null);
     });
-  };
-  const createLocation = (event: FormEvent) => {
+  }
+  async function createCollection(event: FormEvent) {
     event.preventDefault();
-    void run(async () => {
-      await post(`/collections/${active}/locations`, { name: newLocation });
-      setLocations(await api<Location[]>(`/collections/${active}/locations`));
-      setNewLocation("");
+    await act(async () => {
+      const collection = await api<Collection>("/api/collections", {
+        method: "POST",
+        body: JSON.stringify({ name: newCollectionName, description: newCollectionDescription }),
+      });
+      await refreshCollections();
+      setNewCollectionName("");
+      setNewCollectionDescription("");
+      setShowCollectionForm(false);
+      navigate("collection", collection.id);
     });
-  };
-  const saveItem = (event: FormEvent) => {
+  }
+  async function createLocation() {
+    if (!activeId) return;
+    await act(async () => {
+      const location = await api<Location>(`/api/collections/${activeId}/locations`, {
+        method: "POST",
+        body: JSON.stringify({ name: newLocationName }),
+      });
+      setLocations((old) => [...old, location].toSorted((a, b) => a.name.localeCompare(b.name)));
+      setNewLocationName("");
+      setShowLocationForm(false);
+      setDraft((old) => ({ ...old, locationId: location.id }));
+    });
+  }
+  async function saveItem(event: FormEvent) {
     event.preventDefault();
-    void run(async () => {
-      if (selected) {
-        await api(`/items/${selected.id}`, { method: "PUT", body: JSON.stringify(itemForm) });
-        setSelected(await api<Item>(`/items/${selected.id}`));
+    if (!activeId) return;
+    await act(async () => {
+      const cleaned = {
+        ...draft,
+        details: Object.fromEntries(
+          Object.entries(draft.details)
+            .filter(([, value]) => value.trim())
+            .map(([key, value]) => [key, value.trim()]),
+        ),
+      };
+      if (editor === "edit" && selected) {
+        await api(`/api/items/${selected.id}`, { method: "PUT", body: JSON.stringify(cleaned) });
+        await openItem(selected.id);
       } else {
-        const item = await post<Item>(`/collections/${active}/items`, itemForm);
-        setSelected(await api<Item>(`/items/${item.id}`));
+        const created = await api<Item>(`/api/collections/${activeId}/items`, {
+          method: "POST",
+          body: JSON.stringify(cleaned),
+        });
+        await openItem(created.id);
       }
-      setEditing(false);
+      setEditor(null);
+      await refreshItems(activeId);
+    });
+  }
+  async function archiveItem() {
+    if (
+      !selected ||
+      !window.confirm(`Archive “${selected.title}”? It will be removed from this collection.`)
+    )
+      return;
+    await act(async () => {
+      await api(`/api/items/${selected.id}`, { method: "DELETE" });
+      closeDrawer();
       await refreshItems();
     });
-  };
-  const openItem = (id: string) => {
-    void run(async () => {
-      setSelected(await api<Item>(`/items/${id}`));
-      setEditing(false);
-    });
-  };
-  const upload = (file: File | undefined) => {
-    if (!file || !selected) return;
-    void run(async () => {
+  }
+  async function uploadPhoto(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const input = event.currentTarget.elements.namedItem("photo") as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const itemId = selected.id;
+    await act(async () => {
       const body = new FormData();
       body.append("photo", file);
-      await api(`/items/${selected.id}/photos`, { method: "POST", body });
-      setSelected(await api<Item>(`/items/${selected.id}`));
+      await api(`/api/items/${itemId}/photos`, { method: "POST", body });
+      input.value = "";
+      await openItem(itemId);
       await refreshItems();
     });
-  };
-  const archiveItem = () => {
-    if (!selected || !window.confirm(`Archive “${selected.title}”?`)) return;
-    void run(async () => {
-      await api(`/items/${selected.id}`, { method: "DELETE" });
-      setSelected(null);
-      await refreshItems();
+  }
+  async function saveTheme(theme: Theme) {
+    await act(async () => {
+      const updated = await api<Account>("/api/account", {
+        method: "PATCH",
+        body: JSON.stringify({ theme }),
+      });
+      setAccount(updated);
+      setNotice("Theme saved.");
     });
-  };
-  const signOut = () =>
-    void run(async () => {
-      await api("/logout", { method: "POST" });
-      setSession(await api<Session>("/session"));
-      setActive("");
+  }
+  async function saveAccount(event: FormEvent) {
+    event.preventDefault();
+    await act(async () => {
+      const updated = await api<Account>("/api/account", {
+        method: "PATCH",
+        body: JSON.stringify({
+          username: nextUsername,
+          currentPassword: accountPassword,
+          ...(nextPassword ? { newPassword: nextPassword } : {}),
+        }),
+      });
+      setAccount(updated);
+      setSession((old) => (old ? { ...old, username: updated.username } : old));
+      setAccountPassword("");
+      setNextPassword("");
+      setNotice("Account updated.");
     });
+  }
+  async function importArchive(event: FormEvent) {
+    event.preventDefault();
+    if (!archiveFile) return;
+    if (
+      !window.confirm(
+        "Import this archive? Its collections and items will be added as copies. Importing the same archive twice will add them twice.",
+      )
+    )
+      return;
+    await act(async () => {
+      const body = new FormData();
+      body.append("archive", archiveFile);
+      const result = await api<ImportResult>("/api/archive/import", { method: "POST", body });
+      await refreshCollections();
+      setArchiveFile(null);
+      const input = document.getElementById("archive-file") as HTMLInputElement | null;
+      if (input) input.value = "";
+      setNotice(
+        `Imported ${result.collections} collections, ${result.items} items, and ${result.photos} photos.`,
+      );
+    });
+  }
 
   if (!session)
     return (
-      <div className="loading">
-        <span className="brandmark">✳</span> Loading Shoal Catalog…
+      <div className="loading-screen">
+        <BrandMark size={52} />
+        <p>Loading catalog…</p>
+        {error && <p className="error">{error}</p>}
       </div>
     );
   if (!session.authenticated)
     return (
-      <div className="auth-page">
-        <div className="auth-art">
-          <div className="brand brand-light">
-            <span className="brandmark">✳</span> shoal catalog
+      <main className="auth-shell">
+        <div className="auth-card">
+          <div className="brand auth-brand">
+            <BrandMark />
+            <span>Shoal Catalog</span>
           </div>
-          <div className="auth-art-content">
-            <span className="eyebrow light">YOUR COLLECTION, YOUR WAY</span>
-            <h1>Every piece has a story.</h1>
-            <p>
-              Keep your collectibles, their details, and their history together in a place you
-              control.
-            </p>
-          </div>
-          <div className="art-lines" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
-        <div className="auth-panel">
-          <form onSubmit={authenticate} className="auth-card">
-            <span className="eyebrow">{session.configured ? "WELCOME BACK" : "GET STARTED"}</span>
-            <h2>{session.configured ? "Sign in to your catalog" : "Create your owner account"}</h2>
-            <p className="muted">
-              {session.configured
-                ? "Your collection is waiting."
-                : "Enter the setup token supplied by your server operator."}
-            </p>
-            {error && (
-              <div className="notice error" role="alert">
-                {error}
-              </div>
-            )}
-            {!session.configured && (
-              <label>
-                Setup token
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  value={authForm.token}
-                  onChange={(e) => setAuthForm({ ...authForm, token: e.target.value })}
-                />
-              </label>
-            )}
-            <label>
-              Username
+          <h1>{session.configured ? "Sign in" : "Set up your catalog"}</h1>
+          <p className="muted">
+            {session.configured
+              ? "Sign in to access your catalog."
+              : "Create the owner account for this installation."}
+          </p>
+          <form onSubmit={signIn} className="stack">
+            <Field label="Username">
               <input
-                required
                 autoComplete="username"
-                minLength={3}
-                value={authForm.username}
-                onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })}
-              />
-            </label>
-            <label>
-              Password
-              <input
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
                 required
+                maxLength={100}
+              />
+            </Field>
+            <Field label="Password">
+              <input
                 type="password"
                 autoComplete={session.configured ? "current-password" : "new-password"}
-                minLength={session.configured ? 1 : 12}
-                value={authForm.password}
-                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                required
+                minLength={12}
               />
-            </label>
-            <button className="button primary full" disabled={busy}>
-              {busy ? "Please wait…" : session.configured ? "Sign in" : "Create account"}
+            </Field>
+            {!session.configured && (
+              <Field label="Setup token">
+                <input
+                  type="password"
+                  value={setupToken}
+                  onChange={(e) => setSetupToken(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            <button className="button primary" disabled={busy}>
+              {session.configured ? "Sign in" : "Create account"}
             </button>
           </form>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
         </div>
-      </div>
+      </main>
     );
 
-  const current = collections.find((c) => c.id === active);
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <span className="brandmark">✳</span> shoal catalog
-        </div>
-        <div className="nav-label">YOUR SPACE</div>
-        <button
-          className={`nav-item ${!active ? "active" : ""}`}
-          onClick={() => {
-            setActive("");
-            setSelected(null);
-          }}
-        >
-          ⌂ <span>Overview</span>
+        <button className="brand brand-button" onClick={() => navigate("overview")}>
+          <BrandMark />
+          <span>Shoal Catalog</span>
         </button>
-        <div className="nav-label collection-label">COLLECTIONS</div>
-        <div className="collection-nav">
-          {collections.map((c) => (
-            <button
-              key={c.id}
-              className={`nav-item ${active === c.id ? "active" : ""}`}
-              onClick={() => {
-                setActive(c.id);
-                setSelected(null);
-                setQuery("");
-              }}
-            >
-              <span className="nav-dot" /> <span>{c.name}</span>
-              <small>{c.count}</small>
-            </button>
-          ))}
-        </div>
+        <div className="nav-label">Workspace</div>
+        <nav aria-label="Main navigation">
+          <button
+            className={`nav-link${view === "overview" ? " current" : ""}`}
+            onClick={() => navigate("overview")}
+          >
+            Overview
+          </button>
+          <div className="nav-heading">
+            Collections <span>{collections.length}</span>
+          </div>
+          <div className="collection-nav">
+            {collections.map((c) => (
+              <button
+                key={c.id}
+                className={`nav-link collection-link${view === "collection" && activeId === c.id ? " current" : ""}`}
+                onClick={() => navigate("collection", c.id)}
+                title={c.name}
+              >
+                <span>{c.name}</span>
+                <small>{c.count}</small>
+              </button>
+            ))}
+          </div>
+          <button
+            className={`nav-link${view === "account" ? " current" : ""}`}
+            onClick={() => navigate("account")}
+          >
+            Account & preferences
+          </button>
+        </nav>
         <div className="sidebar-bottom">
-          <div className="avatar">{session.username.slice(0, 1).toUpperCase()}</div>
-          <span>
-            {session.username}
-            <small>Owner</small>
-          </span>
-          <button title="Sign out" className="signout" onClick={signOut}>
-            ↗
+          <div className="signed-in">
+            Signed in as <strong>{account?.username ?? session.username}</strong>
+          </div>
+          <button className="button signout" onClick={signOut} disabled={busy}>
+            Sign out
           </button>
         </div>
       </aside>
-      <main className="main">
-        <header className="topbar">
-          <span>Private collection workspace</span>
-          <span className="topbar-right">
-            <span className="online-dot" /> Stored on your server
-          </span>
-          <button className="mobile-signout" onClick={signOut}>
-            Sign out
-          </button>
-        </header>
+      <main className="main-area">
         {error && (
-          <div className="notice error" role="alert">
+          <div className="banner error" role="alert">
             {error}
             <button onClick={() => setError("")} aria-label="Dismiss error">
               ×
             </button>
           </div>
         )}
-        {!current ? (
-          <div className="page overview">
-            <div className="page-intro">
-              <span className="eyebrow">WELCOME TO YOUR SPACE</span>
-              <h1>Good to have you here, {session.username}.</h1>
-              <p>
-                Give your collections a home. Start with one, then add the pieces that matter to
-                you.
-              </p>
-            </div>
-            <div className="overview-grid">
-              <div className="hero-card">
-                <span className="eyebrow light">A HOME FOR WHAT YOU COLLECT</span>
-                <h2>
-                  Keep the details.
-                  <br />
-                  Remember the story.
-                </h2>
-                <p>
-                  From the first card to the rarest find, Shoal keeps every item and photo close at
-                  hand.
+        {notice && (
+          <output className="banner notice">
+            {notice}
+            <button onClick={() => setNotice("")} aria-label="Dismiss message">
+              ×
+            </button>
+          </output>
+        )}
+        {view === "overview" && (
+          <div className="page">
+            <div className="page-head">
+              <div>
+                <p className="eyebrow">Catalog</p>
+                <h1>Overview</h1>
+                <p className="muted">
+                  {collections.length} collections ·{" "}
+                  {collections.reduce((sum, c) => sum + c.count, 0)} items
                 </p>
-                <div className="hero-decoration" aria-hidden="true">
-                  ✳
-                </div>
               </div>
-              <div className="stats-card">
-                <span className="eyebrow">AT A GLANCE</span>
-                <div className="stat">
-                  <strong>{collections.length}</strong>
-                  <span>Collections</span>
-                </div>
-                <div className="stat">
-                  <strong>{collections.reduce((sum, c) => sum + c.count, 0)}</strong>
-                  <span>Items catalogued</span>
-                </div>
-                <a href="/api/archive" className="text-link">
-                  Download complete archive ↗
-                </a>
-              </div>
+              <button className="button primary" onClick={() => setShowCollectionForm(true)}>
+                New collection
+              </button>
             </div>
-            <section className="section">
-              <div className="section-heading">
-                <h2>Your collections</h2>
-                <span>{collections.length} total</span>
+            {showCollectionForm && (
+              <form className="panel compact-form" onSubmit={createCollection}>
+                <h2>New collection</h2>
+                <div className="form-grid">
+                  <Field label="Name">
+                    <input
+                      value={newCollectionName}
+                      onChange={(e) => setNewCollectionName(e.target.value)}
+                      required
+                      maxLength={100}
+                    />
+                  </Field>
+                  <Field label="Description">
+                    <input
+                      value={newCollectionDescription}
+                      onChange={(e) => setNewCollectionDescription(e.target.value)}
+                      maxLength={1000}
+                    />
+                  </Field>
+                </div>
+                <div className="actions">
+                  <button className="button primary" disabled={busy}>
+                    Create collection
+                  </button>
+                  <button
+                    type="button"
+                    className="button quiet"
+                    onClick={() => setShowCollectionForm(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+            <div className="section-head">
+              <h2>Collections</h2>
+            </div>
+            {collections.length === 0 ? (
+              <div className="empty panel">
+                <BrandMark size={45} />
+                <h2>No collections yet</h2>
+                <p>Create a collection to start recording items.</p>
               </div>
+            ) : (
               <div className="collection-grid">
                 {collections.map((c) => (
-                  <button className="collection-card" key={c.id} onClick={() => setActive(c.id)}>
-                    <div className="collection-icon">✳</div>
-                    <h3>{c.name}</h3>
-                    <p>{c.description || "A place for your finds."}</p>
-                    <span>
-                      {c.count} {c.count === 1 ? "item" : "items"} <b>↗</b>
+                  <button
+                    className="collection-card"
+                    key={c.id}
+                    onClick={() => navigate("collection", c.id)}
+                  >
+                    <span className="collection-glyph">
+                      <BrandMark size={29} />
+                    </span>
+                    <strong>{c.name}</strong>
+                    <span className="muted">{c.description || "No description"}</span>
+                    <span className="card-foot">
+                      {c.count} {c.count === 1 ? "item" : "items"}
+                      <span aria-hidden="true">→</span>
                     </span>
                   </button>
                 ))}
-                <form className="new-collection" onSubmit={createCollection}>
-                  <span className="plus-icon">＋</span>
-                  <h3>Create a collection</h3>
-                  <p>Make a space for something you love.</p>
-                  <input
-                    aria-label="Collection name"
-                    placeholder="Collection name"
-                    value={newCollection}
-                    onChange={(e) => setNewCollection(e.target.value)}
-                    required
-                    maxLength={100}
-                  />
-                  <button className="button secondary" disabled={busy}>
-                    Create collection
-                  </button>
-                </form>
               </div>
-            </section>
+            )}
           </div>
-        ) : (
+        )}
+        {view === "collection" && (
           <div className="page">
-            <div className="page-intro collection-intro">
+            <div className="page-head">
               <div>
-                <span className="eyebrow">YOUR COLLECTION</span>
-                <h1>{current.name}</h1>
-                <p>{current.description || "Every item in its place."}</p>
+                <button className="breadcrumb" onClick={() => navigate("overview")}>
+                  Collections
+                </button>
+                <h1>{active?.name ?? "Collection"}</h1>
+                {active?.description && <p className="muted">{active.description}</p>}
               </div>
               <button
                 className="button primary"
                 onClick={() => {
+                  setDraft(emptyDraft());
                   setSelected(null);
-                  setItemForm(blankItem);
-                  setEditing(true);
+                  setEditor("new");
                 }}
               >
-                ＋ Add item
+                Add item
               </button>
             </div>
             <div className="toolbar">
-              <div className="search-wrap">
-                <span>⌕</span>
+              <label className="search">
+                <span className="sr-only">Search items</span>
                 <input
-                  placeholder="Search title, type, or notes…"
-                  aria-label="Search items"
+                  placeholder="Search title, notes, or details"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    collectionRequest.current++;
+                    setQuery(e.target.value);
+                    setLoading(true);
+                    setItems([]);
+                  }}
                 />
-              </div>
-              <div className="item-count">
-                {items.length} {items.length === 1 ? "item" : "items"}
-              </div>
+              </label>
+              <span className="toolbar-count">
+                {loading ? "Loading…" : `${items.length} ${items.length === 1 ? "item" : "items"}`}
+              </span>
             </div>
-            {items.length ? (
+            {loading ? (
+              <output className="empty panel">Loading items…</output>
+            ) : items.length === 0 ? (
+              <div className="empty panel">
+                <BrandMark size={45} />
+                <h2>{query ? "No matching items" : "No items yet"}</h2>
+                <p>{query ? "Try a different search." : "Add an item to this collection."}</p>
+              </div>
+            ) : (
               <div className="item-grid">
                 {items.map((item) => (
-                  <button className="item-card" key={item.id} onClick={() => openItem(item.id)}>
+                  <button
+                    className="item-card"
+                    key={item.id}
+                    onClick={() => void openItem(item.id)}
+                  >
                     <div className="item-image">
-                      {item.photos[0] ? <img src={item.photos[0].url} alt="" /> : <span>✳</span>}
+                      {item.photos[0] ? (
+                        <img src={item.photos[0].url} alt="" />
+                      ) : (
+                        <BrandMark size={48} />
+                      )}
                     </div>
-                    <div className="item-body">
-                      <div className="item-type">{item.kind}</div>
-                      <h3>{item.title}</h3>
+                    <div className="item-card-body">
+                      <span className="item-kind">{item.kind}</span>
+                      <strong>{item.title}</strong>
                       <div className="item-meta">
-                        <span className={`status ${item.status}`}>{item.status}</span>
-                        <span>
-                          {item.quantity > 1
-                            ? `${item.quantity} in lot`
-                            : item.condition || "No condition"}
-                        </span>
+                        <span>{item.condition || "Condition unrecorded"}</span>
+                        <span className={`status status-${item.status}`}>{item.status}</span>
                       </div>
                     </div>
                   </button>
                 ))}
               </div>
-            ) : (
-              <div className="empty-state">
-                <div className="empty-icon">✳</div>
-                <h2>{query ? "No matching items" : "Start your collection"}</h2>
-                <p>
-                  {query
-                    ? "Try a different search."
-                    : "Add your first piece. You can always fill in more details later."}
-                </p>
-                {!query && (
-                  <button
-                    className="button primary"
-                    onClick={() => {
-                      setSelected(null);
-                      setItemForm(blankItem);
-                      setEditing(true);
-                    }}
-                  >
-                    ＋ Add your first item
-                  </button>
-                )}
-              </div>
             )}
-            <section className="location-section">
+          </div>
+        )}
+        {view === "account" && (
+          <div className="page account-page">
+            <div className="page-head">
               <div>
-                <span className="eyebrow">ORGANIZE</span>
-                <h2>Storage locations</h2>
-                <p>Use names like “Binder A · Page 3” or “Display shelf”.</p>
+                <p className="eyebrow">Settings</p>
+                <h1>Account & preferences</h1>
               </div>
-              <form onSubmit={createLocation}>
-                <input
-                  aria-label="New location name"
-                  placeholder="New location name"
-                  required
-                  value={newLocation}
-                  onChange={(e) => setNewLocation(e.target.value)}
-                />
-                <button className="button secondary" disabled={busy}>
-                  Add location
-                </button>
-              </form>
-              <div className="location-tags">
-                {locations.map((l) => (
-                  <span key={l.id}>{l.name}</span>
+            </div>
+            <section className="panel">
+              <h2>Appearance</h2>
+              <p className="muted">Choose how Shoal Catalog looks when you sign in.</p>
+              <fieldset className="theme-options">
+                <legend className="sr-only">Theme preference</legend>
+                {(["auto", "light", "dark"] as Theme[]).map((theme) => (
+                  <button
+                    key={theme}
+                    className={`theme-option${account?.theme === theme ? " selected" : ""}`}
+                    onClick={() => void saveTheme(theme)}
+                    disabled={busy}
+                    aria-pressed={account?.theme === theme}
+                  >
+                    <strong>
+                      {theme === "auto" ? "Auto" : theme === "light" ? "Light" : "Dark"}
+                    </strong>
+                    <small>
+                      {theme === "auto"
+                        ? "Use device setting"
+                        : theme === "light"
+                          ? "Light colors"
+                          : "Dark colors"}
+                    </small>
+                  </button>
                 ))}
+              </fieldset>
+            </section>
+            <section className="panel">
+              <h2>Account</h2>
+              <p className="muted">
+                Update your username or password. Enter your current password to save.
+              </p>
+              <form onSubmit={saveAccount} className="form-grid">
+                <Field label="Username">
+                  <input
+                    autoComplete="username"
+                    value={nextUsername}
+                    onChange={(e) => setNextUsername(e.target.value)}
+                    required
+                    maxLength={100}
+                  />
+                </Field>
+                <Field label="Current password">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={accountPassword}
+                    onChange={(e) => setAccountPassword(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="New password (optional)">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={nextPassword}
+                    onChange={(e) => setNextPassword(e.target.value)}
+                    minLength={12}
+                  />
+                </Field>
+                <div className="form-submit">
+                  <button className="button primary" disabled={busy}>
+                    Save account
+                  </button>
+                </div>
+              </form>
+            </section>
+            <section className="panel">
+              <h2>Archive</h2>
+              <p className="muted">
+                Download a full backup or import a Shoal Catalog archive into this account.
+              </p>
+              <div className="archive-actions">
+                <a className="button secondary" href="/api/archive" download>
+                  Download archive
+                </a>
+                <form onSubmit={importArchive} className="archive-import">
+                  <Field label="Import archive (.zip)">
+                    <input
+                      id="archive-file"
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={(e) => setArchiveFile(e.target.files?.[0] ?? null)}
+                      required
+                    />
+                  </Field>
+                  <button className="button primary" disabled={busy || !archiveFile}>
+                    Import archive
+                  </button>
+                </form>
               </div>
+              <p className="hint">
+                Import adds copies of the archived collections and items. Reimporting the same file
+                adds another copy.
+              </p>
             </section>
           </div>
         )}
       </main>
-      {(selected || editing) && (
-        <div
-          className="drawer-backdrop"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setSelected(null);
-              setEditing(false);
-            }
-          }}
-        >
+      {(selected || editor) && (
+        <div className="drawer-scrim">
+          <button className="scrim-close" onClick={closeDrawer} aria-label="Close item panel" />
           <dialog
             open
             className="drawer"
             aria-modal="true"
-            aria-label={editing ? "Item editor" : "Item details"}
+            aria-label={editor ? (editor === "new" ? "Add item" : "Edit item") : selected?.title}
           >
-            <div className="drawer-top">
-              <span className="eyebrow">
-                {editing ? (selected ? "EDIT ITEM" : "NEW ITEM") : "ITEM DETAILS"}
-              </span>
-              <button
-                className="close"
-                aria-label="Close"
-                onClick={() => {
-                  setSelected(null);
-                  setEditing(false);
-                }}
-              >
+            <div className="drawer-head">
+              <div>
+                <p className="eyebrow">
+                  {editor === "new" ? "New item" : editor === "edit" ? "Edit item" : selected?.kind}
+                </p>
+                <h2>
+                  {editor === "new"
+                    ? "Add item"
+                    : editor === "edit"
+                      ? "Edit item"
+                      : selected?.title}
+                </h2>
+              </div>
+              <button className="icon-button" onClick={closeDrawer} aria-label="Close">
                 ×
               </button>
             </div>
-            {editing ? (
-              <form className="drawer-content item-form" onSubmit={saveItem}>
-                <h2>{selected ? "Edit this piece" : "Add a piece"}</h2>
-                <label>
-                  Title
-                  <input
-                    autoFocus
-                    required
-                    maxLength={160}
-                    placeholder="What is it?"
-                    value={itemForm.title}
-                    onChange={(e) => setItemForm({ ...itemForm, title: e.target.value })}
-                  />
-                </label>
-                <div className="form-row">
-                  <label>
-                    Type
+            {editor ? (
+              <form onSubmit={saveItem} className="drawer-body">
+                <div className="form-grid">
+                  <Field label="Title" wide>
+                    <input
+                      value={draft.title}
+                      onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                      required
+                      maxLength={160}
+                      autoFocus
+                    />
+                  </Field>
+                  <Field label="Type">
                     <select
-                      value={itemForm.kind}
-                      onChange={(e) => setItemForm({ ...itemForm, kind: e.target.value })}
+                      value={draft.kind}
+                      onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
                     >
-                      {[
-                        "Trading card",
-                        "Graded card",
-                        "Sealed product",
-                        "Merchandise",
-                        "Other",
-                      ].map((x) => (
-                        <option key={x}>{x}</option>
+                      {kinds.map((kind) => (
+                        <option key={kind}>{kind}</option>
                       ))}
                     </select>
-                  </label>
-                  <label>
-                    Quantity
+                  </Field>
+                  <Field label="Quantity">
                     <input
                       type="number"
-                      min="1"
-                      max="1000000"
-                      value={itemForm.quantity}
-                      onChange={(e) =>
-                        setItemForm({ ...itemForm, quantity: Number(e.target.value) })
-                      }
+                      min={1}
+                      max={1000000}
+                      value={draft.quantity}
+                      onChange={(e) => setDraft({ ...draft, quantity: Number(e.target.value) })}
+                      required
                     />
-                  </label>
-                </div>
-                <div className="form-row">
-                  <label>
-                    Condition
+                  </Field>
+                  <Field label="Condition">
                     <input
+                      value={draft.condition}
+                      onChange={(e) => setDraft({ ...draft, condition: e.target.value })}
                       maxLength={100}
-                      placeholder="e.g. Near mint"
-                      value={itemForm.condition}
-                      onChange={(e) => setItemForm({ ...itemForm, condition: e.target.value })}
+                      placeholder="e.g. Near Mint, CIB"
                     />
-                  </label>
-                  <label>
-                    Status
+                  </Field>
+                  <Field label="Status">
                     <select
-                      value={itemForm.status}
-                      onChange={(e) => setItemForm({ ...itemForm, status: e.target.value })}
+                      value={draft.status}
+                      onChange={(e) => setDraft({ ...draft, status: e.target.value })}
                     >
-                      {["owned", "available", "reserved", "sold", "traded"].map((x) => (
-                        <option key={x} value={x}>
-                          {x[0].toUpperCase() + x.slice(1)}
+                      {statuses.map((status) => (
+                        <option key={status} value={status}>
+                          {status[0].toUpperCase() + status.slice(1)}
                         </option>
                       ))}
                     </select>
-                  </label>
+                  </Field>
+                  <Field label="Location">
+                    <select
+                      value={draft.locationId}
+                      onChange={(e) => setDraft({ ...draft, locationId: e.target.value })}
+                    >
+                      <option value="">No location</option>
+                      {locations.map((location) => (
+                        <option key={location.id} value={location.id}>
+                          {location.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div className="field location-add">
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setShowLocationForm(!showLocationForm)}
+                    >
+                      + Add location
+                    </button>
+                  </div>
                 </div>
-                <label>
-                  Storage location
-                  <select
-                    value={itemForm.locationId}
-                    onChange={(e) => setItemForm({ ...itemForm, locationId: e.target.value })}
-                  >
-                    <option value="">Not set</option>
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
+                {showLocationForm && (
+                  <div className="inline-form">
+                    <Field label="Location name">
+                      <input
+                        value={newLocationName}
+                        onChange={(e) => setNewLocationName(e.target.value)}
+                        maxLength={100}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => void createLocation()}
+                      disabled={busy || !newLocationName.trim()}
+                    >
+                      Create
+                    </button>
+                  </div>
+                )}
+                <h3>Collectible details</h3>
+                <div className="form-grid">
+                  {[...(detailFields[draft.kind] ?? detailFields.Other), ...commonFields]
+                    .filter(
+                      ([key], index, all) =>
+                        all.findIndex(([candidate]) => candidate === key) === index,
+                    )
+                    .map(([key, label]) => (
+                      <Field key={key} label={label}>
+                        <input
+                          value={draft.details[key] ?? ""}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              details: { ...draft.details, [key]: e.target.value },
+                            })
+                          }
+                          maxLength={200}
+                        />
+                      </Field>
                     ))}
-                  </select>
-                </label>
-                <label>
-                  Notes
+                  {Object.keys(draft.details)
+                    .filter(
+                      (key) =>
+                        ![
+                          ...(detailFields[draft.kind] ?? detailFields.Other),
+                          ...commonFields,
+                        ].some(([known]) => known === key),
+                    )
+                    .map((key) => (
+                      <Field key={key} label={key}>
+                        <input
+                          value={draft.details[key]}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              details: { ...draft.details, [key]: e.target.value },
+                            })
+                          }
+                          maxLength={200}
+                        />
+                      </Field>
+                    ))}
+                </div>
+                <Field label="Notes" wide>
                   <textarea
-                    rows={5}
+                    value={draft.notes}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                    rows={4}
                     maxLength={10000}
-                    placeholder="Story, provenance, or details worth remembering…"
-                    value={itemForm.notes}
-                    onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })}
                   />
-                </label>
-                <div className="form-actions">
+                </Field>
+                <div className="drawer-actions">
+                  <button className="button primary" disabled={busy}>
+                    {editor === "new" ? "Add item" : "Save changes"}
+                  </button>
                   <button
                     type="button"
-                    className="button secondary"
-                    onClick={() => {
-                      setEditing(false);
-                      if (!selected) setSelected(null);
-                    }}
+                    className="button quiet"
+                    onClick={() => (editor === "edit" ? setEditor(null) : closeDrawer())}
                   >
                     Cancel
-                  </button>
-                  <button className="button primary" disabled={busy}>
-                    {busy ? "Saving…" : "Save item"}
                   </button>
                 </div>
               </form>
             ) : (
               selected && (
-                <div className="drawer-content details">
-                  <div className="detail-hero">
-                    {selected.photos[0] ? <img src={selected.photos[0].url} alt="" /> : "✳"}
+                <div className="drawer-body">
+                  <div className="detail-photo">
+                    {selected.photos[0] ? (
+                      <img src={selected.photos[0].url} alt={selected.title} />
+                    ) : (
+                      <BrandMark size={60} />
+                    )}
                   </div>
-                  <span className="eyebrow">{selected.kind}</span>
-                  <h2>{selected.title}</h2>
-                  <div className="detail-chips">
-                    <span className={`status ${selected.status}`}>{selected.status}</span>
-                    <span>
-                      {selected.quantity} {selected.quantity === 1 ? "piece" : "pieces"}
-                    </span>
+                  <div className="detail-top">
+                    <span className="item-kind">{selected.kind}</span>
+                    <span className={`status status-${selected.status}`}>{selected.status}</span>
                   </div>
-                  <div className="detail-list">
+                  <dl className="detail-list">
                     <div>
-                      <span>Condition</span>
-                      <strong>{selected.condition || "Not set"}</strong>
+                      <dt>Quantity</dt>
+                      <dd>{selected.quantity}</dd>
                     </div>
                     <div>
-                      <span>Location</span>
-                      <strong>
-                        {locations.find((l) => l.id === selected.locationId)?.name || "Not set"}
-                      </strong>
+                      <dt>Condition</dt>
+                      <dd>{selected.condition || "—"}</dd>
                     </div>
                     <div>
-                      <span>Added</span>
-                      <strong>{new Date(selected.createdAt).toLocaleDateString()}</strong>
+                      <dt>Location</dt>
+                      <dd>{locations.find((l) => l.id === selected.locationId)?.name || "—"}</dd>
                     </div>
-                  </div>
+                    {Object.entries(selected.details ?? {})
+                      .filter(([, value]) => value)
+                      .map(([key, value]) => (
+                        <div key={key}>
+                          <dt>
+                            {[...Object.values(detailFields).flat(), ...commonFields].find(
+                              ([known]) => known === key,
+                            )?.[1] ?? key}
+                          </dt>
+                          <dd>{value}</dd>
+                        </div>
+                      ))}
+                  </dl>
                   {selected.notes && (
-                    <div className="detail-notes">
-                      <span className="eyebrow">NOTES</span>
+                    <section className="notes">
+                      <h3>Notes</h3>
                       <p>{selected.notes}</p>
-                    </div>
+                    </section>
                   )}
-                  <div className="photo-section">
-                    <div className="section-heading">
+                  <section className="photos-section">
+                    <div className="section-head">
                       <h3>Photos</h3>
-                      <span>{selected.photos.length}</span>
+                      {selected.photos.length > 0 && (
+                        <a href={`/api/items/${selected.id}/photos.zip`} className="text-button">
+                          Download all (.zip)
+                        </a>
+                      )}
                     </div>
                     {selected.photos.length > 0 && (
-                      <div className="photo-grid">
-                        {selected.photos.map((p) => (
-                          <img key={p.id} src={p.url} alt={p.name} />
+                      <div className="photo-list">
+                        {selected.photos.map((photo) => (
+                          <div className="photo-row" key={photo.id}>
+                            <img src={photo.url} alt="" />
+                            <span title={photo.name}>{photo.name}</span>
+                            <a href={`${photo.url}?download=1`} download={photo.name}>
+                              Download
+                            </a>
+                          </div>
                         ))}
                       </div>
                     )}
-                    <label className="upload-button">
-                      ＋ Add photo
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png"
-                        onChange={(e) => {
-                          upload(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
-                        disabled={busy}
-                      />
-                    </label>
-                    <p className="hint">JPEG or PNG, up to 10 MB. Photos stay private.</p>
-                  </div>
-                  <div className="form-actions">
+                    <form onSubmit={uploadPhoto} className="photo-upload">
+                      <Field label="Add photo (JPEG or PNG, up to 10 MB)">
+                        <input name="photo" type="file" accept="image/jpeg,image/png" required />
+                      </Field>
+                      <button className="button secondary" disabled={busy}>
+                        Upload photo
+                      </button>
+                    </form>
+                  </section>
+                  <div className="drawer-actions">
                     <button
-                      className="button secondary"
+                      className="button primary"
                       onClick={() => {
-                        setItemForm({
+                        setDraft({
                           title: selected.title,
                           kind: selected.kind,
                           condition: selected.condition,
@@ -723,14 +1131,15 @@ function App() {
                           locationId: selected.locationId,
                           notes: selected.notes,
                           quantity: selected.quantity,
+                          details: selected.details ?? {},
                         });
-                        setEditing(true);
+                        setEditor("edit");
                       }}
                     >
-                      Edit details
+                      Edit item
                     </button>
-                    <button className="button quiet" onClick={archiveItem}>
-                      Archive
+                    <button className="button danger" onClick={archiveItem} disabled={busy}>
+                      Archive item
                     </button>
                   </div>
                 </div>

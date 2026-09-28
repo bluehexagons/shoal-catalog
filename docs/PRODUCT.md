@@ -91,6 +91,8 @@ Built-in item types provide useful defaults:
   certification number.
 - `Sealed product`: product name, release, package type, quantity, and lot.
 - `Merchandise`: maker, series, dimensions, barcode, and condition.
+- `Video game`: platform, region, edition, publisher, release year,
+  completeness, and serial or product code.
 - `Custom`: a user-defined set of typed fields.
 
 Users can add typed custom fields to a collection or item type. Examples

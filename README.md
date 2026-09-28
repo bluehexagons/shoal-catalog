@@ -1,6 +1,6 @@
 # Shoal Catalog
 
-A private, self-hosted catalogue for physical collectibles. This is the first usable release: one owner can create collections and storage locations, add and search items, attach private JPEG/PNG photos, archive items, and download or restore a complete archive.
+A private, self-hosted catalogue for physical collectibles. One owner can organize collections and storage locations, record cards, video games, and other items with category-specific details, search items, attach private JPEG/PNG photos, and download individual or bundled photos.
 
 Licensed under [Apache 2.0](LICENSE).
 
@@ -29,7 +29,9 @@ If the sole owner loses their password, stop the service and run `DATA_DIR=/abso
 
 ## Recovery
 
-The owner can download an archive from the overview. It contains a consistent SQLite snapshot and every referenced original photo. Keep it private because it contains password hashes. To restore, stop the service and run:
+The Account & preferences screen offers username and password changes, light/dark/auto themes, archive download, and archive import. Import validates a Shoal Catalog ZIP and adds its collections, items, history, and photos to the current account. It does not replace the current account or records; importing the same archive twice adds duplicates. Uploads are limited to 1 GB and 4 GB expanded. An archive contains a consistent SQLite snapshot and every referenced original photo. Keep it private because it contains password hashes.
+
+To replace all data from an archive instead, stop the service and run:
 
 ```bash
 DATA_DIR=/absolute/path/to/data ./bin/shoal-catalog restore /path/to/archive.zip
@@ -39,4 +41,4 @@ Restore verifies checksums, database integrity, and media references before an a
 
 ## Current scope
 
-This release supports a single owner and manual cataloguing. It does not yet implement collaborator roles, provider lookups, custom fields, listing packets, import/CSV export, image derivatives, or transaction accounting. Status and quantity are basic item fields; record a separate item for each distinct physical copy. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+This release supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, listing packets, JSON/CSV interchange, image derivatives, and transaction accounting are also planned. Status and quantity are basic item fields; record a separate item for each distinct physical copy. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.

@@ -1,7 +1,8 @@
 # Delivery roadmap
 
 The [first usable release](../README.md) covers a single-owner manual catalogue
-with photos and archive export/restore. The remaining bullets are design targets,
+with photos, card/game detail fields, account preferences, and archive export,
+add-copy import, and offline restore. The remaining bullets are design targets,
 not a claim that each phase is complete.
 
 ## Phase 0: executable contracts
@@ -26,11 +27,12 @@ data directory, and can create/validate an empty full archive.
 - Photo/attachment ingest, derivative generation, and authenticated media
   access.
 - Search, filters, SQLite FTS, and basic activity timeline.
-- JSON/CSV import/export plus full archive backup and restore.
+- JSON/CSV import/export with repeat detection, plus full archive backup and restore.
 
 **Exit condition:** a user can catalogue a manual Pokémon item with multiple
 photos, place it in a binder or box, move it, back up the installation, and
-restore it on a clean instance.
+restore it on a clean instance. Full-archive add-copy import is available now;
+repeat detection remains a requirement for later interoperable imports.
 Verify that an unassigned user cannot access collection records, media, search,
 or exports; concurrent uploads yield a consistent backup; corrupt archives leave
 active data intact; and an interrupted restore can recover. Repeated imports must

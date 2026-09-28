@@ -170,7 +170,7 @@ func Restore(dataDir, archivePath string) error {
 	if err = database.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version != 1 {
+	if version < 1 || version > 2 {
 		return fmt.Errorf("unsupported database schema: %d", version)
 	}
 	var integrity string
