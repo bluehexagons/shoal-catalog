@@ -37,15 +37,44 @@ func TestMigrateLegacyRecords(t *testing.T) {
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	var theme, details string
+	var theme, details, currency string
 	if err = db.QueryRow(`SELECT theme FROM users WHERE id='u'`).Scan(&theme); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.QueryRow(`SELECT details_json FROM items WHERE id='i'`).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
-	if theme != "auto" || details != "{}" {
-		t.Fatalf("legacy defaults: theme=%q details=%q", theme, details)
+	if err = db.QueryRow(`SELECT currency FROM items WHERE id='i'`).Scan(&currency); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if theme != "auto" || details != "{}" || currency != "USD" || version != 3 {
+		t.Fatalf("legacy defaults: theme=%q details=%q currency=%q version=%d", theme, details, currency, version)
+	}
+}
+
+func TestMigrateVersionTwoRecords(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "version-two.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, theme TEXT NOT NULL DEFAULT 'auto');
+		CREATE TABLE items (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, condition TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'owned', location_id TEXT, notes TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, archived_at TEXT, details_json TEXT NOT NULL DEFAULT '{}');
+		INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','Version two card','Trading card','2026-01-01T00:00:00Z');
+		PRAGMA user_version=2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var currency string
+	if err = db.QueryRow(`SELECT currency FROM items WHERE id='i'`).Scan(&currency); err != nil || currency != "USD" {
+		t.Fatalf("migration currency: %s %v", currency, err)
 	}
 }
 
@@ -200,10 +229,13 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, hashValue), media, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,created_at,details_json) VALUES('i','c','Dark Magician','Trading card','2026-01-01T00:00:00Z','{"game":"Yu-Gi-Oh!"}')`); err != nil {
+	if _, err := source.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z'); INSERT INTO items(id,collection_id,title,kind,created_at,details_json,sku,asking_price_minor,cost_minor) VALUES('i','c','Dark Magician','Trading card','2026-01-01T00:00:00Z','{"game":"Yu-Gi-Oh!"}','YGO-1',1200,500)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.db.Exec(`INSERT INTO photos VALUES('p','i',?,'front.png','image/png','2026-01-01T00:00:00Z')`, hashValue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.db.Exec(`INSERT INTO listings VALUES('l','i','Dark Magician','Card listing',1200,'USD','shop','ready','["p"]','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	download := httptest.NewRecorder()
@@ -241,7 +273,20 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	if err = target.db.QueryRow(`SELECT count(*) FROM items WHERE title='Dark Magician' AND details_json LIKE '%Yu-Gi-Oh%'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("item details missing: %d %v", count, err)
 	}
+	var sku string
+	var asking, cost int64
+	if err = target.db.QueryRow(`SELECT sku,asking_price_minor,cost_minor FROM items WHERE title='Dark Magician'`).Scan(&sku, &asking, &cost); err != nil || sku != "YGO-1" || asking != 1200 || cost != 500 {
+		t.Fatalf("inventory fields missing after import: %s %d %d %v", sku, asking, cost, err)
+	}
 	if err = target.db.QueryRow(`SELECT count(*) FROM photos`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("photo missing: %d %v", count, err)
+	}
+	var selected string
+	if err = target.db.QueryRow(`SELECT photo_ids_json FROM listings`).Scan(&selected); err != nil {
+		t.Fatal(err)
+	}
+	var newPhotoID string
+	if err = target.db.QueryRow(`SELECT id FROM photos`).Scan(&newPhotoID); err != nil || selected != `["`+newPhotoID+`"]` {
+		t.Fatalf("listing photo mapping: selected=%s photo=%s %v", selected, newPhotoID, err)
 	}
 }

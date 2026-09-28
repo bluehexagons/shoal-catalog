@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ type ImportResult struct {
 	Collections int `json:"collections"`
 	Items       int `json:"items"`
 	Photos      int `json:"photos"`
+	Listings    int `json:"listings"`
 }
 
 func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
@@ -165,15 +167,16 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		return result, err
 	}
 	items := map[string]string{}
-	rows, err = source.QueryContext(ctx, `SELECT id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json FROM items`)
+	rows, err = source.QueryContext(ctx, `SELECT id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency FROM items`)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
-		var oldID, collectionID, title, kind, condition, status, notes, created, details string
+		var oldID, collectionID, title, kind, condition, status, notes, created, details, sku, currency string
 		var location, archived sql.NullString
+		var asking, cost sql.NullInt64
 		var quantity int
-		if err = rows.Scan(&oldID, &collectionID, &title, &kind, &condition, &status, &location, &notes, &quantity, &created, &archived, &details); err != nil {
+		if err = rows.Scan(&oldID, &collectionID, &title, &kind, &condition, &status, &location, &notes, &quantity, &created, &archived, &details, &sku, &asking, &cost, &currency); err != nil {
 			break
 		}
 		newCollection, ok := collections[collectionID]
@@ -191,7 +194,7 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			newLocation = mapped
 		}
 		newID := id()
-		_, err = tx.ExecContext(ctx, `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, newID, newCollection, title, kind, condition, status, newLocation, notes, quantity, created, archived, details)
+		_, err = tx.ExecContext(ctx, `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID, newCollection, title, kind, condition, status, newLocation, notes, quantity, created, archived, details, sku, asking, cost, currency)
 		if err != nil {
 			break
 		}
@@ -206,13 +209,14 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		return result, err
 	}
 	copied := map[string]bool{}
-	rows, err = source.QueryContext(ctx, `SELECT item_id,object_hash,name,mime,created_at FROM photos`)
+	photoIDs := map[string]string{}
+	rows, err = source.QueryContext(ctx, `SELECT id,item_id,object_hash,name,mime,created_at FROM photos`)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
-		var itemID, hashValue, name, kind, created string
-		if err = rows.Scan(&itemID, &hashValue, &name, &kind, &created); err != nil {
+		var oldID, itemID, hashValue, name, kind, created string
+		if err = rows.Scan(&oldID, &itemID, &hashValue, &name, &kind, &created); err != nil {
 			break
 		}
 		newItem, ok := items[itemID]
@@ -226,11 +230,57 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			}
 			copied[hashValue] = true
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, id(), newItem, hashValue, name, kind, created)
+		newID := id()
+		_, err = tx.ExecContext(ctx, `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, newID, newItem, hashValue, name, kind, created)
 		if err != nil {
 			break
 		}
+		photoIDs[oldID] = newID
 		result.Photos++
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return result, err
+	}
+	rows, err = source.QueryContext(ctx, `SELECT item_id,title,description,price_minor,currency,channel,state,photo_ids_json,created_at,updated_at FROM listings`)
+	if err != nil {
+		return result, err
+	}
+	for rows.Next() {
+		var oldItem, title, description, currency, channel, state, photoJSON, created, updated string
+		var price sql.NullInt64
+		if err = rows.Scan(&oldItem, &title, &description, &price, &currency, &channel, &state, &photoJSON, &created, &updated); err != nil {
+			break
+		}
+		newItem, ok := items[oldItem]
+		if !ok {
+			err = errors.New("archive listing has no item")
+			break
+		}
+		var selected []string
+		if err = json.Unmarshal([]byte(photoJSON), &selected); err != nil {
+			break
+		}
+		for index, oldPhoto := range selected {
+			mapped, exists := photoIDs[oldPhoto]
+			if !exists {
+				err = errors.New("archive listing has no selected photo")
+				break
+			}
+			selected[index] = mapped
+		}
+		if err != nil {
+			break
+		}
+		photoJSONBytes, _ := json.Marshal(selected)
+		_, err = tx.ExecContext(ctx, `INSERT INTO listings(id,item_id,title,description,price_minor,currency,channel,state,photo_ids_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id(), newItem, title, description, price, currency, channel, state, string(photoJSONBytes), created, updated)
+		if err != nil {
+			break
+		}
+		result.Listings++
 	}
 	if err == nil {
 		err = rows.Err()

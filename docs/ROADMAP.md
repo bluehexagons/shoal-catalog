@@ -1,8 +1,8 @@
 # Delivery roadmap
 
 The [first usable release](../README.md) covers a single-owner manual catalogue
-with photos, card/game detail fields, account preferences, and archive export,
-add-copy import, and offline restore. The remaining bullets are design targets,
+with photos, card/game detail fields, account preferences, basic inventory and
+listing packets, and archive export, add-copy import, and offline restore. The remaining bullets are design targets,
 not a claim that each phase is complete.
 
 ## Phase 0: executable contracts
@@ -52,8 +52,10 @@ adapter.
 
 ## Phase 3: sale and trade preparation
 
-- Sale/trade status transitions and availability filters.
-- Listing drafts, selected listing images, and exportable listing packets.
+- Sale/trade status transitions and availability filters (basic statuses and
+  inventory filtering exist; transaction finalization remains).
+- Listing drafts, selected listing images, and exportable listing packets
+  (one draft per item and metadata-stripped packet are implemented).
 - Acquisition, sale, trade, costs/fees, and realized outcome history.
 - Print-friendly location/pick lists.
 

@@ -90,6 +90,11 @@ field preserves existing values and exportability.
 
 ## Images and attachments
 
+The current release keeps immutable originals and builds selected listing photos
+on demand by decoding and re-encoding JPEG/PNG files. This removes camera metadata
+and applies JPEG orientation before packet download. Reusable derivatives, captions,
+and media visibility settings remain future work.
+
 Original uploads live below `DATA_DIR/objects/` using a SHA-256 content address,
 for example `objects/ab/cd/<sha256>`. The database stores logical media records
 so one byte-identical source image can be used by more than one item while each
