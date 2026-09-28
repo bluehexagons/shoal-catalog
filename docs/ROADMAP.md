@@ -1,10 +1,14 @@
 # Delivery roadmap
 
+The [first usable release](../README.md) covers a single-owner manual catalogue
+with photos and archive export/restore. The remaining bullets are design targets,
+not a claim that each phase is complete.
+
 ## Phase 0: executable contracts
 
 Before building screens, establish the durable parts that are costly to change:
 
-- repository and license choice;
+- repository and Apache 2.0 license (chosen); release packaging remains;
 - archive manifest and export versioning policy;
 - SQLite migration policy and data-directory layout;
 - local bootstrap/authentication design;

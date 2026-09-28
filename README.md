@@ -1,0 +1,40 @@
+# Shoal Catalog
+
+A private, self-hosted catalogue for physical collectibles. This is the first usable release: one owner can create collections and storage locations, add and search items, attach private JPEG/PNG photos, archive items, and download or restore a complete archive.
+
+Licensed under [Apache 2.0](LICENSE).
+
+## Run locally
+
+Requires Go 1.27.1 and Node 24 or newer. The web build is served as static files by the Go service; Node is not needed at runtime.
+
+```bash
+npm ci --prefix frontend
+npm run check --prefix frontend
+npm run build --prefix frontend
+go test ./...
+go build -o bin/shoal-catalog ./cmd/server
+
+mkdir -p data
+openssl rand -hex 32 > data/bootstrap-token
+chmod 600 data/bootstrap-token
+DATA_DIR="$PWD/data" BOOTSTRAP_TOKEN_FILE="$PWD/data/bootstrap-token" WEB_DIR="$PWD/frontend/dist" ./bin/shoal-catalog
+```
+
+Open `http://127.0.0.1:8080/`, create the owner using the token in `data/bootstrap-token`, then remove that token file. The service listens on loopback by default. For an HTTPS reverse proxy, set `PUBLIC_URL` to the external origin, keep `LISTEN_ADDR` on loopback, and set `TRUST_PROXY=loopback` only when the proxy is on the same host. Keep `DATA_DIR` on a local filesystem outside release directories.
+
+For a Basaltwater VM, build first, then run `sudo basaltwater-web preview start shoal-catalog --project "$PWD" --wait 30 --health /readyz -- ./scripts/preview.sh '{host}' '{port}'`. The managed preview uses private data under `~/.local/share/shoal-catalog-dev/` and creates a bootstrap token there. Gateway creation requires host administrator privileges.
+
+## Recovery
+
+The owner can download an archive from the overview. It contains a consistent SQLite snapshot and every referenced original photo. Keep it private because it contains password hashes. To restore, stop the service and run:
+
+```bash
+DATA_DIR=/absolute/path/to/data ./bin/shoal-catalog restore /path/to/archive.zip
+```
+
+Restore verifies checksums, database integrity, and media references before an atomic directory switch. The previous data directory remains beside the restored one as `data.before-restore-TIMESTAMP` for rollback. Restore currently requires Linux with `renameat2` support and enough space for staging and the retained directory.
+
+## Current scope
+
+This release supports a single owner and manual cataloguing. It does not yet implement collaborator roles, provider lookups, custom fields, listing packets, import/CSV export, image derivatives, or transaction accounting. Status and quantity are basic item fields; record a separate item for each distinct physical copy. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.

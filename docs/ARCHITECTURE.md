@@ -16,8 +16,9 @@ Shoal Catalog Go service
    └── optional catalogue cache (CACHE_DIR/)
 ```
 
-The Go service embeds a compiled static web client. Node is a build dependency
-only, not a runtime requirement. SQLite and media must live on a local POSIX
+The intended release artifact embeds a compiled static web client. The first
+usable version serves the built client from `WEB_DIR`; Node is still a build
+dependency only. SQLite and media must live on a local POSIX
 filesystem; a live data directory must not be shared over SMB/NFS/FUSE.
 
 The service exposes:

@@ -151,8 +151,8 @@ prepare it for sale or trade when they choose.
 
 ## Current status
 
-This document describes the intended product before implementation. It records
-direction and scope, not a promise that every feature is already implemented or
-that every technical choice elsewhere in `docs/` is final. Product decisions
+This document records the intended product, not the feature set of the current
+release. The [root README](../README.md) lists implemented behavior and run
+instructions. Technical choices elsewhere in `docs/` may still change. Product decisions
 should be revised as the initial real collection is catalogued and deployment
 is tested through Basaltwater on Debian Linux.

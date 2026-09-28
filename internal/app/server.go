@@ -1,0 +1,831 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/argon2"
+	_ "modernc.org/sqlite"
+)
+
+const maxUpload = 10 << 20
+
+type Server struct {
+	db                                    *sql.DB
+	dataDir, publicURL, bootstrap, webDir string
+	authMu                                sync.Mutex
+	authFailures                          map[string]authFailure
+}
+type authFailure struct {
+	Count int
+	Until time.Time
+}
+type Item struct {
+	ID           string  `json:"id"`
+	CollectionID string  `json:"collectionId"`
+	Title        string  `json:"title"`
+	Kind         string  `json:"kind"`
+	Condition    string  `json:"condition"`
+	Status       string  `json:"status"`
+	LocationID   string  `json:"locationId"`
+	Notes        string  `json:"notes"`
+	Quantity     int     `json:"quantity"`
+	CreatedAt    string  `json:"createdAt"`
+	Photos       []Photo `json:"photos"`
+}
+type Photo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+type Collection struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Count       int    `json:"count"`
+}
+type Location struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type apiError struct {
+	Error string `json:"error"`
+}
+
+func Run() error {
+	dataDir := env("DATA_DIR", "./data")
+	if err := os.MkdirAll(filepath.Join(dataDir, "objects"), 0700); err != nil {
+		return err
+	}
+	lock, err := acquireDataLock(dataDir)
+	if err != nil {
+		return err
+	}
+	defer releaseDataLock(lock)
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cardhoard.sqlite3"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;`); err != nil {
+		return err
+	}
+	if err = migrate(db); err != nil {
+		return err
+	}
+	token := os.Getenv("CARDHOARD_BOOTSTRAP_TOKEN")
+	if path := os.Getenv("BOOTSTRAP_TOKEN_FILE"); path != "" {
+		b, e := os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		token = strings.TrimSpace(string(b))
+	}
+	publicURL := os.Getenv("PUBLIC_URL")
+	s := &Server{db: db, dataDir: dataDir, publicURL: publicURL, bootstrap: token, webDir: env("WEB_DIR", "frontend/dist")}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if e := db.PingContext(r.Context()); e != nil {
+			fail(w, 503, "database unavailable")
+			return
+		}
+		probe, e := os.CreateTemp(dataDir, ".ready-*")
+		if e != nil {
+			fail(w, 503, "data directory is not writable")
+			return
+		}
+		probe.Close()
+		os.Remove(probe.Name())
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /api/session", s.session)
+	mux.HandleFunc("POST /api/setup", s.setup)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.auth(s.logout))
+	mux.HandleFunc("GET /api/collections", s.auth(s.collections))
+	mux.HandleFunc("POST /api/collections", s.auth(s.collections))
+	mux.HandleFunc("GET /api/collections/{id}/items", s.auth(s.items))
+	mux.HandleFunc("POST /api/collections/{id}/items", s.auth(s.items))
+	mux.HandleFunc("GET /api/collections/{id}/locations", s.auth(s.locations))
+	mux.HandleFunc("POST /api/collections/{id}/locations", s.auth(s.locations))
+	mux.HandleFunc("GET /api/items/{id}", s.auth(s.item))
+	mux.HandleFunc("PUT /api/items/{id}", s.auth(s.item))
+	mux.HandleFunc("DELETE /api/items/{id}", s.auth(s.item))
+	mux.HandleFunc("POST /api/items/{id}/photos", s.auth(s.upload))
+	mux.HandleFunc("GET /api/photos/{id}", s.auth(s.photo))
+	mux.HandleFunc("GET /api/archive", s.auth(s.archive))
+	mux.HandleFunc("/", s.frontend)
+	addr := env("LISTEN_ADDR", "127.0.0.1:8080")
+	log.Printf("Shoal Catalog listening on %s", addr)
+	srv := &http.Server{Addr: addr, Handler: security(csrf(s, mux)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	return srv.ListenAndServe()
+}
+func env(k, fallback string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return fallback
+}
+func migrate(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > 1 {
+		return fmt.Errorf("unsupported database schema version %d", version)
+	}
+	_, e := db.Exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS collections (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL REFERENCES collections(id), name TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL REFERENCES collections(id), title TEXT NOT NULL, kind TEXT NOT NULL, condition TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'owned', location_id TEXT REFERENCES locations(id), notes TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity>0), created_at TEXT NOT NULL, archived_at TEXT);
+ CREATE INDEX IF NOT EXISTS items_collection ON items(collection_id,archived_at);
+ CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id), object_hash TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id), type TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);`)
+	if e != nil {
+		return e
+	}
+	_, e = db.Exec(`PRAGMA user_version=1`)
+	return e
+}
+func security(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+func jsonOut(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func fail(w http.ResponseWriter, status int, msg string) { jsonOut(w, status, apiError{msg}) }
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		fail(w, 415, "JSON required")
+		return false
+	}
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if e := d.Decode(v); e != nil {
+		fail(w, 400, "invalid JSON")
+		return false
+	}
+	var extra any
+	if d.Decode(&extra) != io.EOF {
+		fail(w, 400, "invalid JSON")
+		return false
+	}
+	return true
+}
+func id() string {
+	b := make([]byte, 16)
+	if _, e := rand.Read(b); e != nil {
+		panic(e)
+	}
+	return hex.EncodeToString(b)
+}
+func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
+func passwordHash(pass string) string {
+	salt := make([]byte, 16)
+	if _, e := rand.Read(salt); e != nil {
+		panic(e)
+	}
+	return hex.EncodeToString(salt) + ":" + hex.EncodeToString(argon2.IDKey([]byte(pass), salt, 3, 64*1024, 2, 32))
+}
+func verifyPassword(stored, pass string) bool {
+	p := strings.Split(stored, ":")
+	if len(p) != 2 {
+		return false
+	}
+	salt, e := hex.DecodeString(p[0])
+	if e != nil || len(salt) != 16 {
+		return false
+	}
+	want, e := hex.DecodeString(p[1])
+	if e != nil || len(want) != 32 {
+		return false
+	}
+	actual := argon2.IDKey([]byte(pass), salt, 3, 64*1024, 2, 32)
+	return subtle.ConstantTimeCompare(actual, want) == 1
+}
+func (s *Server) ownerCount() (int, error) {
+	var n int
+	e := s.db.QueryRow(`SELECT count(*) FROM users`).Scan(&n)
+	return n, e
+}
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	n, e := s.ownerCount()
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	user := s.currentUser(r)
+	jsonOut(w, 200, map[string]any{"configured": n > 0, "authenticated": user != "", "username": user})
+}
+func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	var x struct{ Token, Username, Password string }
+	if !decode(w, r, &x) {
+		return
+	}
+	key := "setup:" + clientAddress(r)
+	if !s.authAllowed(key) {
+		fail(w, 429, "too many attempts; try again later")
+		return
+	}
+	if s.bootstrap == "" {
+		fail(w, 503, "setup token is not configured")
+		return
+	}
+	if len(x.Username) < 3 || len(x.Username) > 40 || len(x.Password) < 12 || len(x.Password) > 256 {
+		fail(w, 400, "username must be 3–40 characters and password at least 12 characters")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(hash(x.Token)), []byte(hash(s.bootstrap))) != 1 {
+		s.authFailed(key)
+		fail(w, 403, "invalid setup token")
+		return
+	}
+	tx, e := s.db.BeginTx(r.Context(), nil)
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	defer tx.Rollback()
+	var n int
+	if e = tx.QueryRow(`SELECT count(*) FROM users`).Scan(&n); e != nil || n != 0 {
+		fail(w, 409, "setup is closed")
+		return
+	}
+	uid := id()
+	if _, e = tx.Exec(`INSERT INTO users VALUES(?,?,?)`, uid, strings.TrimSpace(x.Username), passwordHash(x.Password)); e != nil {
+		fail(w, 400, "username unavailable")
+		return
+	}
+	if e = tx.Commit(); e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	if e = s.createSession(w, r, uid); e != nil {
+		fail(w, 500, "could not start session")
+		return
+	}
+	s.authClear(key)
+	jsonOut(w, 201, map[string]string{"username": x.Username})
+}
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var x struct{ Username, Password string }
+	if !decode(w, r, &x) {
+		return
+	}
+	if len(x.Username) > 40 || len(x.Password) > 256 {
+		fail(w, 401, "invalid credentials")
+		return
+	}
+	key := "login:" + clientAddress(r) + ":" + x.Username
+	if !s.authAllowed(key) {
+		fail(w, 429, "too many attempts; try again later")
+		return
+	}
+	var uid, stored string
+	e := s.db.QueryRow(`SELECT id,password_hash FROM users WHERE username=?`, x.Username).Scan(&uid, &stored)
+	if e != nil || !verifyPassword(stored, x.Password) {
+		s.authFailed(key)
+		time.Sleep(350 * time.Millisecond)
+		fail(w, 401, "invalid credentials")
+		return
+	}
+	if e = s.createSession(w, r, uid); e != nil {
+		fail(w, 500, "could not start session")
+		return
+	}
+	s.authClear(key)
+	jsonOut(w, 200, map[string]string{"username": x.Username})
+}
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request, uid string) error {
+	token := id() + id()
+	expires := time.Now().Add(14 * 24 * time.Hour)
+	if _, err := s.db.Exec(`INSERT INTO sessions VALUES(?,?,?)`, hash(token), uid, expires.UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: "shoal_session", Value: token, Path: "/", HttpOnly: true, Secure: s.requestSecure(r), SameSite: http.SameSiteStrictMode, Expires: expires})
+	return nil
+}
+func (s *Server) authAllowed(key string) bool {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	failure, ok := s.authFailures[key]
+	return !ok || time.Now().After(failure.Until) || failure.Count < 10
+}
+func (s *Server) authFailed(key string) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if s.authFailures == nil {
+		s.authFailures = map[string]authFailure{}
+	}
+	if len(s.authFailures) > 1000 {
+		for candidate, previous := range s.authFailures {
+			if time.Now().After(previous.Until) {
+				delete(s.authFailures, candidate)
+			}
+		}
+	}
+	failure := s.authFailures[key]
+	if time.Now().After(failure.Until) {
+		failure = authFailure{Until: time.Now().Add(5 * time.Minute)}
+	}
+	failure.Count++
+	s.authFailures[key] = failure
+}
+func (s *Server) authClear(key string) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	delete(s.authFailures, key)
+}
+func (s *Server) currentUser(r *http.Request) string {
+	c, e := r.Cookie("shoal_session")
+	if e != nil {
+		return ""
+	}
+	var name string
+	_ = s.db.QueryRowContext(r.Context(), `SELECT u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`, hash(c.Value), time.Now().UTC().Format(time.RFC3339)).Scan(&name)
+	return name
+}
+func (s *Server) userID(r *http.Request) string {
+	c, e := r.Cookie("shoal_session")
+	if e != nil {
+		return ""
+	}
+	var uid string
+	_ = s.db.QueryRowContext(r.Context(), `SELECT user_id FROM sessions WHERE token_hash=? AND expires_at>?`, hash(c.Value), time.Now().UTC().Format(time.RFC3339)).Scan(&uid)
+	return uid
+}
+func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.userID(r) == "" {
+			fail(w, 401, "sign in required")
+			return
+		}
+		next(w, r)
+	}
+}
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, e := r.Cookie("shoal_session"); e == nil {
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hash(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{Name: "shoal_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.requestSecure(r), SameSite: http.SameSiteStrictMode})
+	w.WriteHeader(204)
+}
+func (s *Server) owns(r *http.Request, cid string) bool {
+	var n int
+	_ = s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM collections WHERE id=? AND owner_id=?`, cid, s.userID(r)).Scan(&n)
+	return n == 1
+}
+func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
+	uid := s.userID(r)
+	if r.Method == "POST" {
+		var x struct{ Name, Description string }
+		if !decode(w, r, &x) {
+			return
+		}
+		x.Name = strings.TrimSpace(x.Name)
+		if x.Name == "" || len(x.Name) > 100 || len(x.Description) > 1000 {
+			fail(w, 400, "invalid collection")
+			return
+		}
+		c := Collection{ID: id(), Name: x.Name, Description: x.Description}
+		_, e := s.db.ExecContext(r.Context(), `INSERT INTO collections VALUES(?,?,?,?,?)`, c.ID, uid, c.Name, c.Description, time.Now().UTC().Format(time.RFC3339))
+		if e != nil {
+			fail(w, 500, "could not create collection")
+			return
+		}
+		jsonOut(w, 201, c)
+		return
+	}
+	rows, e := s.db.QueryContext(r.Context(), `SELECT c.id,c.name,c.description,count(i.id) FROM collections c LEFT JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL WHERE c.owner_id=? GROUP BY c.id ORDER BY c.created_at DESC`, uid)
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	defer rows.Close()
+	out := []Collection{}
+	for rows.Next() {
+		var c Collection
+		if rows.Scan(&c.ID, &c.Name, &c.Description, &c.Count) == nil {
+			out = append(out, c)
+		}
+	}
+	jsonOut(w, 200, out)
+}
+func (s *Server) locations(w http.ResponseWriter, r *http.Request) {
+	cid := r.PathValue("id")
+	if !s.owns(r, cid) {
+		fail(w, 404, "collection not found")
+		return
+	}
+	if r.Method == "POST" {
+		var x Location
+		if !decode(w, r, &x) {
+			return
+		}
+		x.Name = strings.TrimSpace(x.Name)
+		if x.Name == "" || len(x.Name) > 100 {
+			fail(w, 400, "invalid location")
+			return
+		}
+		x.ID = id()
+		if _, e := s.db.ExecContext(r.Context(), `INSERT INTO locations VALUES(?,?,?)`, x.ID, cid, x.Name); e != nil {
+			fail(w, 500, "could not create location")
+			return
+		}
+		jsonOut(w, 201, x)
+		return
+	}
+	rows, e := s.db.QueryContext(r.Context(), `SELECT id,name FROM locations WHERE collection_id=? ORDER BY name`, cid)
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	defer rows.Close()
+	out := []Location{}
+	for rows.Next() {
+		var x Location
+		if rows.Scan(&x.ID, &x.Name) == nil {
+			out = append(out, x)
+		}
+	}
+	jsonOut(w, 200, out)
+}
+func scanItem(row interface{ Scan(...any) error }) (Item, error) {
+	var i Item
+	var photoID string
+	e := row.Scan(&i.ID, &i.CollectionID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.CreatedAt, &photoID)
+	i.Photos = []Photo{}
+	if photoID != "" {
+		i.Photos = append(i.Photos, Photo{ID: photoID, URL: "/api/photos/" + photoID})
+	}
+	return i, e
+}
+
+const itemSelect = `SELECT id,collection_id,title,kind,condition,status,COALESCE(location_id,''),notes,quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),'') FROM items`
+
+func (s *Server) items(w http.ResponseWriter, r *http.Request) {
+	cid := r.PathValue("id")
+	if !s.owns(r, cid) {
+		fail(w, 404, "collection not found")
+		return
+	}
+	if r.Method == "POST" {
+		var i Item
+		if !decode(w, r, &i) {
+			return
+		}
+		if e := s.validateItem(r, cid, &i); e != "" {
+			fail(w, 400, e)
+			return
+		}
+		i.ID = id()
+		i.CollectionID = cid
+		i.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+		tx, e := s.db.BeginTx(r.Context(), nil)
+		if e != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		defer tx.Rollback()
+		_, e = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,title,kind,condition,status,location_id,notes,quantity,created_at) VALUES(?,?,?,?,?,?,NULLIF(?,''),?,?,?)`, i.ID, cid, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, i.CreatedAt)
+		if e == nil {
+			e = insertEvent(r.Context(), tx, i.ID, "created", i.Title)
+		}
+		if e == nil {
+			e = tx.Commit()
+		}
+		if e != nil {
+			fail(w, 500, "could not create item")
+			return
+		}
+		i.Photos = []Photo{}
+		jsonOut(w, 201, i)
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) > 100 {
+		fail(w, 400, "search is too long")
+		return
+	}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
+	rows, e := s.db.QueryContext(r.Context(), itemSelect+` WHERE collection_id=? AND archived_at IS NULL AND (title LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\') ORDER BY created_at DESC LIMIT 200`, cid, pattern, pattern, pattern)
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	defer rows.Close()
+	out := []Item{}
+	for rows.Next() {
+		i, e := scanItem(rows)
+		if e == nil {
+			out = append(out, i)
+		}
+	}
+	jsonOut(w, 200, out)
+}
+func (s *Server) validateItem(r *http.Request, cid string, i *Item) string {
+	i.Title = strings.TrimSpace(i.Title)
+	i.Kind = strings.TrimSpace(i.Kind)
+	if i.Title == "" || len(i.Title) > 160 || i.Kind == "" || len(i.Kind) > 80 || len(i.Condition) > 100 || len(i.Notes) > 10000 || i.Quantity < 1 || i.Quantity > 1000000 {
+		return "invalid item details"
+	}
+	if i.Status == "" {
+		i.Status = "owned"
+	}
+	switch i.Status {
+	case "owned", "available", "reserved", "sold", "traded":
+	default:
+		return "invalid status"
+	}
+	if i.LocationID != "" {
+		var n int
+		_ = s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM locations WHERE id=? AND collection_id=?`, i.LocationID, cid).Scan(&n)
+		if n != 1 {
+			return "location is not in this collection"
+		}
+	}
+	return ""
+}
+func (s *Server) item(w http.ResponseWriter, r *http.Request) {
+	iid := r.PathValue("id")
+	row := s.db.QueryRowContext(r.Context(), itemSelect+` WHERE id=? AND archived_at IS NULL`, iid)
+	old, e := scanItem(row)
+	if e != nil || !s.owns(r, old.CollectionID) {
+		fail(w, 404, "item not found")
+		return
+	}
+	switch r.Method {
+	case "GET":
+		old.Photos = []Photo{}
+		rows, e := s.db.QueryContext(r.Context(), `SELECT id,name FROM photos WHERE item_id=? ORDER BY created_at DESC`, iid)
+		if e == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var p Photo
+				if rows.Scan(&p.ID, &p.Name) == nil {
+					p.URL = "/api/photos/" + p.ID
+					old.Photos = append(old.Photos, p)
+				}
+			}
+		}
+		jsonOut(w, 200, old)
+	case "PUT":
+		var i Item
+		if !decode(w, r, &i) {
+			return
+		}
+		if e := s.validateItem(r, old.CollectionID, &i); e != "" {
+			fail(w, 400, e)
+			return
+		}
+		tx, e := s.db.BeginTx(r.Context(), nil)
+		if e != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		defer tx.Rollback()
+		_, e = tx.ExecContext(r.Context(), `UPDATE items SET title=?,kind=?,condition=?,status=?,location_id=NULLIF(?,''),notes=?,quantity=? WHERE id=?`, i.Title, i.Kind, i.Condition, i.Status, i.LocationID, i.Notes, i.Quantity, iid)
+		if e == nil && old.LocationID != i.LocationID {
+			e = insertEvent(r.Context(), tx, iid, "moved", old.LocationID+" -> "+i.LocationID)
+		}
+		if e == nil {
+			e = insertEvent(r.Context(), tx, iid, "updated", i.Title)
+		}
+		if e == nil {
+			e = tx.Commit()
+		}
+		if e != nil {
+			fail(w, 500, "could not update item")
+			return
+		}
+		jsonOut(w, 200, map[string]string{"id": iid})
+	case "DELETE":
+		tx, e := s.db.BeginTx(r.Context(), nil)
+		if e != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		defer tx.Rollback()
+		_, e = tx.ExecContext(r.Context(), `UPDATE items SET archived_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), iid)
+		if e == nil {
+			e = insertEvent(r.Context(), tx, iid, "archived", "")
+		}
+		if e == nil {
+			e = tx.Commit()
+		}
+		if e != nil {
+			fail(w, 500, "could not archive item")
+			return
+		}
+		w.WriteHeader(204)
+	}
+}
+func insertEvent(ctx context.Context, tx *sql.Tx, iid, kind, detail string) error {
+	_, e := tx.ExecContext(ctx, `INSERT INTO events VALUES(?,?,?,?,?)`, id(), iid, kind, detail, time.Now().UTC().Format(time.RFC3339))
+	return e
+}
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	iid := r.PathValue("id")
+	var cid string
+	if e := s.db.QueryRowContext(r.Context(), `SELECT collection_id FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&cid); e != nil || !s.owns(r, cid) {
+		fail(w, 404, "item not found")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+1024)
+	file, header, e := r.FormFile("photo")
+	if e != nil {
+		fail(w, 400, "photo required (10 MB maximum)")
+		return
+	}
+	defer file.Close()
+	data, e := io.ReadAll(io.LimitReader(file, maxUpload+1))
+	if e != nil || len(data) > maxUpload {
+		fail(w, 413, "photo is too large")
+		return
+	}
+	kind := http.DetectContentType(data)
+	if kind != "image/jpeg" && kind != "image/png" {
+		fail(w, 415, "JPEG or PNG required")
+		return
+	}
+	cfg, _, e := image.DecodeConfig(bytes.NewReader(data))
+	if e != nil || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 50000000 {
+		fail(w, 400, "invalid image")
+		return
+	}
+	digest := sha256.Sum256(data)
+	hexHash := hex.EncodeToString(digest[:])
+	dir := filepath.Join(s.dataDir, "objects", hexHash[:2], hexHash[2:4])
+	if e = os.MkdirAll(dir, 0700); e != nil {
+		fail(w, 500, "storage unavailable")
+		return
+	}
+	target := filepath.Join(dir, hexHash)
+	if _, e = os.Stat(target); e != nil && !errors.Is(e, os.ErrNotExist) {
+		fail(w, 500, "storage unavailable")
+		return
+	} else if errors.Is(e, os.ErrNotExist) {
+		tmp, e := os.CreateTemp(dir, ".upload-*")
+		if e != nil {
+			fail(w, 500, "storage unavailable")
+			return
+		}
+		defer os.Remove(tmp.Name())
+		if _, e = tmp.Write(data); e == nil {
+			e = tmp.Sync()
+		}
+		if closeErr := tmp.Close(); e == nil {
+			e = closeErr
+		}
+		if e == nil {
+			e = os.Rename(tmp.Name(), target)
+		}
+		if e == nil {
+			folder, openErr := os.Open(dir)
+			if openErr == nil {
+				e = folder.Sync()
+				folder.Close()
+			} else {
+				e = openErr
+			}
+		}
+		if e != nil {
+			fail(w, 500, "could not store photo")
+			return
+		}
+	}
+	name := filepath.Base(header.Filename)
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	p := Photo{ID: id(), Name: name}
+	tx, e := s.db.BeginTx(r.Context(), nil)
+	if e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	defer tx.Rollback()
+	_, e = tx.ExecContext(r.Context(), `INSERT INTO photos VALUES(?,?,?,?,?,?)`, p.ID, iid, hexHash, name, kind, time.Now().UTC().Format(time.RFC3339))
+	if e == nil {
+		e = insertEvent(r.Context(), tx, iid, "photo added", name)
+	}
+	if e == nil {
+		e = tx.Commit()
+	}
+	if e != nil {
+		fail(w, 500, "could not attach photo")
+		return
+	}
+	p.URL = "/api/photos/" + p.ID
+	jsonOut(w, 201, p)
+}
+func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
+	var hashValue, kind string
+	e := s.db.QueryRowContext(r.Context(), `SELECT p.object_hash,p.mime FROM photos p JOIN items i ON i.id=p.item_id JOIN collections c ON c.id=i.collection_id WHERE p.id=? AND c.owner_id=?`, r.PathValue("id"), s.userID(r)).Scan(&hashValue, &kind)
+	if e != nil || len(hashValue) != 64 {
+		fail(w, 404, "photo not found")
+		return
+	}
+	path := filepath.Join(s.dataDir, "objects", hashValue[:2], hashValue[2:4], hashValue)
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Content-Disposition", "inline")
+	http.ServeFile(w, r, path)
+}
+func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		fail(w, 404, "not found")
+		return
+	}
+	path := filepath.Join(s.webDir, filepath.Clean("/"+r.URL.Path))
+	if info, e := os.Stat(path); e == nil && !info.IsDir() {
+		if kind := mime.TypeByExtension(filepath.Ext(path)); kind != "" {
+			w.Header().Set("Content-Type", kind)
+		}
+		http.ServeFile(w, r, path)
+		return
+	}
+	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
+}
+func clientAddress(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+func loopbackProxy(r *http.Request) bool {
+	return net.ParseIP(clientAddress(r)).IsLoopback() && os.Getenv("TRUST_PROXY") == "loopback"
+}
+func (s *Server) requestSecure(r *http.Request) bool {
+	return r.TLS != nil || strings.HasPrefix(s.publicURL, "https://") || (loopbackProxy(r) && r.Header.Get("X-Forwarded-Proto") == "https")
+}
+func (s *Server) sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, e := url.Parse(origin)
+	if e != nil {
+		return false
+	}
+	if s.publicURL != "" {
+		p, e := url.Parse(s.publicURL)
+		return e == nil && u.Scheme == p.Scheme && u.Host == p.Host
+	}
+	if loopbackProxy(r) {
+		if host, proto := r.Header.Get("X-Forwarded-Host"), r.Header.Get("X-Forwarded-Proto"); host != "" && proto != "" {
+			return u.Host == host && u.Scheme == proto
+		}
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return u.Host == r.Host && u.Scheme == scheme
+}
+func csrf(s *Server, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" && !s.sameOrigin(r) {
+			fail(w, 403, "origin mismatch")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

@@ -33,11 +33,9 @@ data model deliberately supports any physical collectible.
 ## Status
 
 The public project name and workspace are **Shoal Catalog** (`shoal-catalog`).
-`cardhoard` remains the proposed internal service, database, environment-variable,
-and archive-format identifier; it does not describe the workspace name.
+`cardhoard` is the current internal database, environment-variable, and
+archive-format identifier; it does not describe the workspace name.
 
-This workspace currently contains design documents only: no application,
-build scripts, deployment manifest, or license has been added. Examples describe
-proposed contracts, not runnable installation instructions. The decisions here keep
-the first implementation small while leaving an intentional path to richer
-catalogue and vision features.
+A first usable version is implemented; see the [root README](../README.md) for
+run instructions and current feature limits. These documents remain design targets
+for later phases. The Basaltwater manifest is still illustrative and unvalidated.

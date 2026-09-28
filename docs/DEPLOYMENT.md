@@ -6,8 +6,9 @@ Shoal Catalog should be a Go service mounted at `/`, running under a dedicated
 unprivileged service account. The proposed version-1 manifest below is illustrative
 and has not been validated against Basaltwater. Phase 0 must verify its fields,
 template variables, health checks, and backup behavior on the target platform.
-No runnable build exists yet: the eventual build must compile the TypeScript UI
-before Go embeds it. The durable-state contract below guides that implementation.
+A runnable Go service and TypeScript frontend now exist. Build the frontend first;
+the service serves its `frontend/dist` files from `WEB_DIR`. Packaging the assets
+into a release artifact and validating this manifest remain deployment tasks.
 
 ```json
 {
@@ -18,11 +19,12 @@ before Go embeds it. The durable-state contract below guides that implementation
       "type": "service",
       "domain": "{{domain}}",
       "path": "/",
-      "build": "go build -trimpath -o .basaltwater/bin/cardhoard ./cmd/server",
+      "build": "npm ci --prefix frontend && npm run build --prefix frontend && go build -trimpath -o .basaltwater/bin/cardhoard ./cmd/server",
       "binary": ".basaltwater/bin/cardhoard",
       "port": "auto",
       "runtime_env": {
         "DATA_DIR": "{{data_dir}}",
+        "WEB_DIR": "frontend/dist",
         "LISTEN_ADDR": "127.0.0.1:{{port}}",
         "PUBLIC_URL": "https://{{domain}}",
         "TRUST_PROXY": "loopback"
