@@ -1,8 +1,11 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/bluehexagons/shoal-catalog/internal/app"
 )
@@ -15,8 +18,22 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "reset-owner-password" {
+		secret, err := io.ReadAll(io.LimitReader(os.Stdin, 258))
+		if err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		password := strings.TrimSuffix(strings.TrimSuffix(string(secret), "\n"), "\r")
+		if err = app.ResetOwnerPassword(os.Getenv("DATA_DIR"), password); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		fmt.Println("Owner password reset; existing sessions revoked")
+		return
+	}
 	if len(os.Args) != 1 {
-		log.Print("usage: shoal-catalog [restore ARCHIVE.zip] (set DATA_DIR for restore)")
+		log.Print("usage: shoal-catalog [restore ARCHIVE.zip | reset-owner-password] (set DATA_DIR for maintenance)")
 		os.Exit(2)
 	}
 	if err := app.Run(); err != nil {

@@ -21,9 +21,11 @@ chmod 600 data/bootstrap-token
 DATA_DIR="$PWD/data" BOOTSTRAP_TOKEN_FILE="$PWD/data/bootstrap-token" WEB_DIR="$PWD/frontend/dist" ./bin/shoal-catalog
 ```
 
-Open `http://127.0.0.1:8080/`, create the owner using the token in `data/bootstrap-token`, then remove that token file. The service listens on loopback by default. For an HTTPS reverse proxy, set `PUBLIC_URL` to the external origin, keep `LISTEN_ADDR` on loopback, and set `TRUST_PROXY=loopback` only when the proxy is on the same host. Keep `DATA_DIR` on a local filesystem outside release directories.
+Open `http://127.0.0.1:8080/` and create the owner using the token in `data/bootstrap-token`. Keep that file private and present for service restarts; setup is closed once an owner exists. Later visits sign in with the chosen username and password; there is no default account. The service listens on loopback by default. For an HTTPS reverse proxy, set `PUBLIC_URL` to the external origin, keep `LISTEN_ADDR` on loopback, and set `TRUST_PROXY=loopback` only when the proxy is on the same host. Keep `DATA_DIR` on a local filesystem outside release directories.
 
-For a Basaltwater VM, build first, then run `sudo basaltwater-web preview start shoal-catalog --project "$PWD" --wait 30 --health /readyz -- ./scripts/preview.sh '{host}' '{port}'`. The managed preview uses private data under `~/.local/share/shoal-catalog-dev/` and creates a bootstrap token there. Gateway creation requires host administrator privileges.
+For a Basaltwater VM, build first, then run `basaltwater-web preview start shoal-catalog --project "$PWD" --wait 30 --health /readyz -- ./scripts/preview.sh '{host}' '{port}'`. The managed preview uses private data under `~/.local/share/shoal-catalog-dev/` and creates a bootstrap token there. The configured owner can start it without sudo.
+
+If the sole owner loses their password, stop the service and run `DATA_DIR=/absolute/path/to/data ./bin/shoal-catalog reset-owner-password` with the new password on standard input (12–256 characters). The command refuses to run while the data directory is in use and revokes existing sessions. Restart the service afterward. Do not put the password in a command argument or repository file.
 
 ## Recovery
 
