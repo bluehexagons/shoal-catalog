@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -150,5 +151,30 @@ func TestCollectionDoesNotHideUnreadableRecords(t *testing.T) {
 	s.items(response, r)
 	if response.Code != 500 {
 		t.Fatalf("unreadable item silently disappeared: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestPasswordChangeRejectsInFlightOldCredentials(t *testing.T) {
+	s := featureServer(t)
+	var prior string
+	if err := s.db.QueryRow(`SELECT password_hash FROM users WHERE id='u'`).Scan(&prior); err != nil {
+		t.Fatal(err)
+	}
+	if !verifyPassword(prior, "old-password-123") {
+		t.Fatal("old credentials could not be verified")
+	}
+	changed := httptest.NewRecorder()
+	s.account(changed, featureRequest("PATCH", "/api/account", []byte(`{"currentPassword":"old-password-123","newPassword":"new-password-123"}`)))
+	if changed.Code != 200 {
+		t.Fatalf("password change: %d %s", changed.Code, changed.Body.String())
+	}
+	response := httptest.NewRecorder()
+	err := s.createSession(response, featureRequest("POST", "/api/login", nil), "u", prior)
+	if !errors.Is(err, errCredentialsChanged) || len(response.Result().Cookies()) != 0 {
+		t.Fatalf("old credentials created a session after password change: %v", err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("unexpected sessions after password change: %d %v", count, err)
 	}
 }

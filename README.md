@@ -6,11 +6,12 @@ Licensed under [Apache 2.0](LICENSE).
 
 ## Run locally
 
-Requires Go 1.27.1 and Node 24 or newer. The web build is served as static files by the Go service; Node is not needed at runtime.
+Requires Go 1.27.2 and Node 24 or newer. The web build is served as static files by the Go service; Node is not needed at runtime.
 
 ```bash
 npm ci --prefix frontend
 npm run check --prefix frontend
+npm test --prefix frontend
 npm run build --prefix frontend
 go test ./...
 go build -o bin/shoal-catalog ./cmd/server
@@ -40,6 +41,8 @@ DATA_DIR=/absolute/path/to/data ./bin/shoal-catalog restore /path/to/archive.zip
 Restore verifies checksums, database integrity, and media references before an atomic directory switch. The previous data directory remains beside the restored one as `data.before-restore-TIMESTAMP` for rollback. Restore currently requires Linux with `renameat2` support and enough space for staging and the retained directory.
 
 ## Inventory and listing packets
+
+Both collection views and inventory results use pages of 50 items with total counts and previous/next controls. Collection search includes titles, SKUs, notes, types, and item details.
 
 The Inventory & listings screen searches all collections by title, SKU, or item detail and filters by collection, type, item status, and listing state. Results are paginated. Each item can have a SKU, exact-cent acquisition cost and asking price, and a listing draft with title, description, price, channel, state, and selected photos. Supported currencies are USD, CAD, EUR, GBP, AUD, and NZD; amounts are recorded without exchange conversion. Marking a listing posted is a local record, not an online publication. Marking its item sold or traded ends a posted listing.
 

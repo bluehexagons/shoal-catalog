@@ -1,159 +1,76 @@
 # Deployment and recovery
 
-## Basaltwater is the preferred deployment path
+## Current service
 
-Shoal Catalog should be a Go service mounted at `/`, running under a dedicated
-unprivileged service account. The proposed version-1 manifest below is illustrative
-and has not been validated against Basaltwater. Phase 0 must verify its fields,
-template variables, health checks, and backup behavior on the target platform.
-A runnable Go service and TypeScript frontend now exist. Build the frontend first;
-the service serves its `frontend/dist` files from `WEB_DIR`. Packaging the assets
-into a release artifact and validating this manifest remain deployment tasks.
+Build with Go 1.27.2 or newer and Node 24 or newer using the [root README](../README.md#run-locally). Deploy the Go binary and matching `frontend/dist` directory together. Node is only needed during the build. The service uses Linux file locking; offline restore also requires `renameat2(RENAME_EXCHANGE)` support.
 
-```json
-{
-  "version": 1,
-  "components": [
-    {
-      "name": "cardhoard",
-      "type": "service",
-      "domain": "{{domain}}",
-      "path": "/",
-      "build": "npm ci --prefix frontend && npm run build --prefix frontend && go build -trimpath -o .basaltwater/bin/cardhoard ./cmd/server",
-      "binary": ".basaltwater/bin/cardhoard",
-      "port": "auto",
-      "runtime_env": {
-        "DATA_DIR": "{{data_dir}}",
-        "WEB_DIR": "frontend/dist",
-        "LISTEN_ADDR": "127.0.0.1:{{port}}",
-        "PUBLIC_URL": "https://{{domain}}",
-        "TRUST_PROXY": "loopback"
-      },
-      "env_file": "{{shared_dir}}/.env",
-      "health": "/readyz",
-      "sqlite_backup": "{{data_dir}}/cardhoard.sqlite3",
-      "backup_retention": 14
-    }
-  ]
-}
-```
+The service serves the UI and API at `/`. Set these environment variables:
 
-The manifest requests a SQLite deployment backup, whose behavior must be verified
-before release. A database-only backup is not a complete media backup. Shoal
-Catalog must provide its own full-archive command and UI workflow for recovery.
+| Variable | Current behavior |
+| --- | --- |
+| `DATA_DIR` | Local, private, durable data directory; defaults to `./data`. Use an absolute path outside release directories in deployments. |
+| `WEB_DIR` | Built frontend directory; defaults to `frontend/dist`. Use an absolute path if the working directory differs from the project. |
+| `LISTEN_ADDR` | Defaults to `127.0.0.1:8080`. Keep it on loopback behind an HTTPS proxy. |
+| `PUBLIC_URL` | External origin, such as `https://catalog.example.com`. Used for origin checks and secure cookies. |
+| `TRUST_PROXY` | Set to `loopback` only when the reverse proxy connects from loopback. This permits its forwarded host/protocol headers. |
+| `BOOTSTRAP_TOKEN_FILE` | Protected file containing the owner setup token. Takes precedence over `CARDHOARD_BOOTSTRAP_TOKEN`. |
+| `CARDHOARD_BOOTSTRAP_TOKEN` | Alternative setup token supplied through the process environment. Prefer the file option. |
 
-The root-controlled `env_file` is created outside the repository and contains
-the one-time `CARDHOARD_BOOTSTRAP_TOKEN` during initial owner creation. It is
-never committed to `basaltwater.json`, included in a collection export, or
-included in a recovery archive. Once the owner account exists, the service
-consumes the token and the operator removes it from the environment file.
+Create a random setup token in an operator-controlled file with mode `0600`, readable by the service account. Never commit it or place it under `WEB_DIR`. The service reads the file on each startup when `BOOTSTRAP_TOKEN_FILE` is configured. It does **not** delete the file or consume the environment variable. Setup closes when the owner exists. Keep the file present for restarts, or remove its environment setting after setup.
 
-## Durable paths
+Run under a dedicated unprivileged service account. Protect the data directory with mode `0700`. Keep it on a local filesystem, outside release directories and container layers. The durable layout currently is:
 
 ```text
 DATA_DIR/
-  cardhoard.sqlite3       # primary database and SQLite sidecars
-  objects/                # original images and attachments
-  derivatives/            # recreatable thumbnails and safe export copies
-  archives/               # completed full archives, if locally retained
-CACHE_DIR/
-  catalogue/              # rebuildable provider data and indexes
-  models/                 # optional-worker model cache; never user data
+  .lock
+  cardhoard.sqlite3          # database, with SQLite WAL sidecars while running
+  objects/ab/cd/HASH         # immutable original JPEG/PNG bytes
 ```
 
-`DATA_DIR` is owned only by the service account and remains outside release
-directories. `CACHE_DIR` may be purged after warning because it contains no
-user-authored source material. Do not place `DATA_DIR` on a network filesystem
-or inside a Docker image/container layer.
+The `cardhoard` database name and `cardhoard-archive-v1` format are retained for compatibility. `CACHE_DIR`, `BASE_PATH`, derivatives, worker caches, and retained scheduled archives are future design targets, not current runtime settings.
 
-`DATA_DIR` must be explicit and absolute. `CACHE_DIR` defaults to
-`DATA_DIR/cache/` and is excluded from archives. `BASE_PATH` defaults to `/`;
-any subpath deployment must align proxy routing, `PUBLIC_URL`, cookie paths,
-and embedded-client asset/API URLs. Runtime secrets need a protected environment
-file readable only by the operator/service as required by the process launcher.
+`GET /healthz` returns `204` while HTTP is available. `GET /readyz` also checks database access and that the data directory accepts a temporary file. The service must hold the exclusive data-directory lock; password recovery and restore refuse an in-use directory.
 
-## Full backup
+## Backups and archive import
 
-The application creates a full archive by:
+Download a full archive from **Account & preferences**. The service creates a consistent SQLite snapshot with `VACUUM INTO`, removes sessions from the copy, and includes every referenced original photo, including photos on archived items. Payload checksums and sizes are recorded in `manifest.json`. Missing or damaged originals fail the export.
 
-1. suspending object cleanup, creating a consistent SQLite online backup, and
-   removing transient auth/job state
-   from that copy as specified in [Data model](DATA_MODEL.md#full-archive-format);
-2. deriving the required original-media inventory from that database snapshot,
-   including archived-item references, and pinning those objects until completion;
-3. writing the archive to a temporary sibling path;
-4. hashing every payload entry and writing `manifest.json` last (it excludes itself);
-5. syncing and atomically publishing the completed archive.
+The archive contains account password hashes and private records. Store it as a private backup and copy it to independent storage. A database-only deployment backup omits photos. Copying live SQLite files and media independently does not provide the consistency of an application archive.
 
-Immutable originals must be durable before database references commit. Concurrent
-uploads after the snapshot are excluded; deletion/cleanup must respect archive
-pins; release pins and resume cleanup on success or failure. Missing originals
-fail the backup. Optional derivatives may be omitted if
-recorded in the manifest. Never include prior archives or temporary archive files.
+The current application has no scheduler or offline archive-export command. Automating backups and verifying independent retention remain release work.
 
-The archive must include database and original media, but excludes service
-configuration, session-encryption keys, external API credentials, logs, model
-caches, and disposable provider caches. Accepted catalogue snapshots and required
-attribution remain in the database. Because the SQLite database includes local
-account/password-hash records, the archive is private
-and must be stored like a credential-bearing backup. It is portable between
-supported Shoal Catalog installations.
+Archive import in the account screen adds copies to the current owner's account. It preserves the current account and records, with limits of 1 GB uploaded and 4 GB expanded. Reimporting the same archive adds duplicates. Use offline restore when replacing the entire installation.
 
-An operator should then use Basaltwater's generic backup mechanism to mirror
-completed archives to independent storage. Mirroring live `DATA_DIR` is not a
-recovery-grade substitute for a full archive.
+## Offline restore
 
-## Restore
+Stop the service and run:
 
-Restore is a deliberate maintenance operation:
+```bash
+DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog restore /path/to/archive.zip
+```
 
-1. validate archive version and schema compatibility; reject unsafe paths,
-   symlinks, duplicate/unlisted entries, and excessive expanded size;
-2. unpack into a sibling staging directory on the same filesystem, verify every
-   checksum, SQLite integrity/foreign keys, and all original-media references;
-3. enter maintenance, stop all writers (including workers), and create a verified
-   `before-restore` archive via an offline operator command if current state exists;
-4. clear transient auth/job state, run supported migrations on staging, and
-   validate again with correct service ownership;
-5. retain the old data directory and switch staging into place using a recoverable
-   rename sequence recorded outside both directories;
-6. start the service and require `/readyz` plus a post-restore integrity check
-   before reopening traffic; roll back to retained state on failure.
+Restore rejects unsafe paths, non-regular entries, duplicates, unlisted payloads, unsupported formats/schema versions, invalid checksums, invalid SQLite integrity/foreign keys, and missing photo references. Photo contents must also match their content-addressed filenames. Expanded archives are limited to 100 GiB; the manifest is limited to 1 MiB.
 
-Preflight must check workspace capacity and fail if the protective backup cannot
-complete. Before switching directories, validation failure leaves active data
-untouched; interruption during the switch must recover using its recorded state.
-Keep rollback data until the operator verifies the restored instance. A
-successful restore restores users and password hashes from the source database,
-so the owner signs in using their existing source password. It does not restore
-session-encryption keys or external API credentials; existing browser sessions
-are invalidated and integrations must be reconnected on the target.
+Files are staged beside `DATA_DIR` on the same filesystem. Sessions are removed from the restored database. The staging and active directories remain locked during the atomic exchange. The previous directory is retained as `data.before-restore-TIMESTAMP`; do not remove it until you have verified the restored installation.
 
-## Upgrade compatibility
+If retaining the old directory under that name fails after the exchange, the restored data is already active. The error identifies the staging path that now contains the prior data. Preserve that path for rollback. Validation failures before the exchange leave existing data in place.
 
-Archive and database schemas carry independent versions. Reject newer unsupported
-versions before changing data. Migrations are ordered and transactional where
-possible, run with all other writers stopped, and require a verified full backup.
-Do not run an older binary against a migrated database; rollback restores the
-matching application release and full archive. Supported upgrade paths and a
-restore drill must be documented before each release.
+Plan enough space for the input archive, expanded staging data, and retained prior directory. Restore does not create a separate protective ZIP, perform free-space preflight, or restart the service. Start the matching binary, check `/readyz`, sign in with the source archive's owner credentials, and verify records and photos. Supported older database schemas migrate at service startup. Existing sessions are revoked.
 
-## Minimum operational requirements
+To roll back, stop the service and retain the failed restored directory elsewhere before moving the previous directory back to `DATA_DIR`. Keep the matching application release with each backup; an older binary rejects a newer schema.
 
-| Profile | CPU/RAM planning | Disk planning |
-| --- | --- | --- |
-| Core | 1 vCPU, 1 GB RAM | Application state plus originals, thumbnails, and backup workspace. |
-| Enhanced OCR | 2 vCPU, 2–4 GB RAM | Core needs plus model/cache storage and temporary inference files. |
-| GPU vision | Hardware/model-specific | Explicitly provisioned; never assumed by the core installer. |
+## Owner password recovery
 
-Image storage, not SQLite, will normally determine capacity. The setup flow
-should require the operator to choose a data path and display current free space
-before accepting large imports.
+With the service stopped, pass a new 12–256-character password on standard input:
 
-## Docker compatibility
+```bash
+DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog reset-owner-password
+```
 
-Docker Compose is a planned alternative. The core container receives one
-bind-mounted data directory. The enhanced worker, when enabled, receives a
-separate model/cache volume and only the scoped interface described in the
-architecture document. Docker Compose must never create an anonymous volume for
-the only copy of user data.
+The command requires an existing real data directory and exactly one owner. It changes the password and revokes all sessions atomically. Do not put the password in arguments or repository files. Restart the service afterward.
+
+## Basaltwater and release work
+
+The managed development-preview command in the [README](../README.md#run-locally) is available for development. A production Basaltwater manifest has not been validated for this project. The previous illustrative manifest was a design sketch, not deployable release configuration.
+
+Before a production release, validate packaging and service ownership, HTTPS origin/proxy settings, durable paths across upgrades, automated private archive retention, and a restore drill on the target host. Container/Compose packaging, subpath hosting, embedded frontend assets, and optional OCR workers remain planned features. Use [the roadmap](ROADMAP.md) for the broader design.

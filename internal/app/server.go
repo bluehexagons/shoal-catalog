@@ -32,6 +32,8 @@ import (
 
 const maxUpload = 10 << 20
 
+var errCredentialsChanged = errors.New("credentials changed during sign in")
+
 type Server struct {
 	db                                    *sql.DB
 	dataDir, publicURL, bootstrap, webDir string
@@ -385,7 +387,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := id()
-	if _, e = tx.Exec(`INSERT INTO users(id,username,password_hash) VALUES(?,?,?)`, uid, x.Username, passwordHash(x.Password)); e != nil {
+	stored := passwordHash(x.Password)
+	if _, e = tx.Exec(`INSERT INTO users(id,username,password_hash) VALUES(?,?,?)`, uid, x.Username, stored); e != nil {
 		fail(w, 400, "username unavailable")
 		return
 	}
@@ -393,7 +396,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
-	if e = s.createSession(w, r, uid); e != nil {
+	if e = s.createSession(w, r, uid, stored); e != nil {
 		fail(w, 500, "could not start session")
 		return
 	}
@@ -428,7 +431,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "invalid credentials")
 		return
 	}
-	if e = s.createSession(w, r, uid); e != nil {
+	if e = s.createSession(w, r, uid, stored); e != nil {
+		if errors.Is(e, errCredentialsChanged) {
+			fail(w, 401, "invalid credentials")
+			return
+		}
 		fail(w, 500, "could not start session")
 		return
 	}
@@ -454,11 +461,21 @@ func (s *Server) beginPasswordWork() bool {
 
 func (s *Server) endPasswordWork() { <-s.passwordWork }
 
-func (s *Server) createSession(w http.ResponseWriter, r *http.Request, uid string) error {
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request, uid, verifiedHash string) error {
 	token := id() + id()
 	expires := time.Now().Add(14 * 24 * time.Hour)
-	if _, err := s.db.Exec(`INSERT INTO sessions VALUES(?,?,?)`, hash(token), uid, expires.UTC().Format(time.RFC3339)); err != nil {
+	// A password change may commit while Argon2 verifies the prior hash. Tie the
+	// session insert to the hash that was verified so revocation cannot be bypassed.
+	result, err := s.db.ExecContext(r.Context(), `INSERT INTO sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users WHERE id=? AND password_hash=?`, hash(token), expires.UTC().Format(time.RFC3339), uid, verifiedHash)
+	if err != nil {
 		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return errCredentialsChanged
 	}
 	http.SetCookie(w, &http.Cookie{Name: "shoal_session", Value: token, Path: "/", HttpOnly: true, Secure: s.requestSecure(r), SameSite: http.SameSiteStrictMode, Expires: expires})
 	return nil

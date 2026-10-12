@@ -16,7 +16,8 @@ data model deliberately supports any physical collectible.
 | [Product](PRODUCT.md) | Users, product principles, workflows, and scope. |
 | [Architecture](ARCHITECTURE.md) | Runtime shape, storage, security, adapters, and enhancement boundary. |
 | [Data model](DATA_MODEL.md) | Domain entities, invariants, custom fields, and export format. |
-| [Deployment and recovery](DEPLOYMENT.md) | Basaltwater-first deployment and full backup/restore contract. |
+| [Deployment and recovery](DEPLOYMENT.md) | Current runtime settings, backup/restore procedures, and remaining release work. |
+| [Maintenance audit](AUDIT.md) | Findings addressed, validation coverage, and recommended next steps. |
 | [Roadmap](ROADMAP.md) | Sequenced delivery plan and explicit non-goals. |
 
 ## Design commitments
@@ -37,5 +38,6 @@ The public project name and workspace are **Shoal Catalog** (`shoal-catalog`).
 archive-format identifier; it does not describe the workspace name.
 
 A first usable version is implemented; see the [root README](../README.md) for
-run instructions and current feature limits. These documents remain design targets
-for later phases. The Basaltwater manifest is still illustrative and unvalidated.
+run instructions and current feature limits. The deployment guide documents current
+behavior; the broader product, architecture, and data-model documents include design
+targets for later phases. A production Basaltwater manifest remains unvalidated.

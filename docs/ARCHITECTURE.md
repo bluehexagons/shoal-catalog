@@ -28,8 +28,9 @@ The service exposes:
   and required local state;
 - authenticated application APIs under `/api/`.
 
-It listens only on `LISTEN_ADDR`, honors `PUBLIC_URL` and `BASE_PATH`, and
-trusts forwarded headers only from the loopback reverse proxy.
+The current service listens on `LISTEN_ADDR`, honors `PUBLIC_URL`, and trusts
+forwarded headers only when `TRUST_PROXY=loopback` and the peer is loopback.
+`BASE_PATH` support remains a design target; current deployments must use `/`.
 
 ## Authentication and access
 
@@ -37,10 +38,11 @@ Initial owner creation must not be granted to whichever browser reaches a new
 public hostname first. Setup supplies a cryptographically random, one-time
 bootstrap token in an operator-managed secret file. The owner obtains it through
 the deployment/host's private recovery path and presents it only to the setup
-screen; the service stores a verifier, consumes the token after successful
-owner creation, and closes registration. Passwords use a modern memory-hard
+screen. The current service closes registration when the owner exists, but reads
+the configured token file again on restarts; it does not consume or delete that
+file. Storing a verifier and consuming the token remain design targets. Passwords use a modern memory-hard
 password hash; sessions are secure, HTTP-only, same-site cookies. The first
-version supports:
+version implements only the single owner. The planned collaborator roles are:
 
 - `owner`: installation-wide collection, user, backup, and configuration access;
 - `editor`: create and edit records and listing drafts in assigned collections;
