@@ -53,9 +53,9 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 	where := ` WHERE archived_at IS NULL AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
 		AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
-		AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\')
+		AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')
 		AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)`
-	args := []any{s.userID(r), collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, listingState, listingState}
+	args := []any{s.userID(r), collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, pattern, pattern, listingState, listingState}
 	page := inventoryPage{Items: []Item{}, Limit: limit, Offset: offset}
 	if err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM items`+where, args...).Scan(&page.Total); err != nil {
 		fail(w, 500, "inventory unavailable")

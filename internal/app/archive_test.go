@@ -7,13 +7,148 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
 )
+
+func auditArchive(t *testing.T, withPhoto bool) []byte {
+	t.Helper()
+	s := featureServer(t)
+	if withPhoto {
+		media := []byte("original photo bytes")
+		digest := sha256.Sum256(media)
+		h := hex.EncodeToString(digest[:])
+		dir := filepath.Join(s.dataDir, "objects", h[:2], h[2:4])
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, h), media, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z');
+			INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','Card','Trading card','2026-01-01T00:00:00Z');
+			INSERT INTO photos VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := httptest.NewRecorder()
+	s.archive(response, httptest.NewRequest("GET", "/api/archive", nil))
+	if response.Code != 200 {
+		t.Fatalf("archive: %d %s", response.Code, response.Body.String())
+	}
+	return response.Body.Bytes()
+}
+
+func TestRestoreRetainsPriorDataWhenRollbackRenameFails(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "data")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "prior"), []byte("original data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive.zip")
+	if err := os.WriteFile(archive, auditArchive(t, false), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var retained string
+	sentinel := errors.New("rollback rename failed")
+	err := restore(target, archive, func(stage, backup string) error {
+		retained = stage
+		// The new directory must remain locked until the handoff finishes.
+		if lock, lockErr := acquireDataLock(target); lockErr == nil {
+			releaseDataLock(lock)
+			t.Fatal("restored directory was unlocked during handoff")
+		}
+		return sentinel
+	})
+	if !errors.Is(err, sentinel) || !strings.Contains(err.Error(), retained) || retained == "" {
+		t.Fatalf("rollback error lacks recovery path: %v", err)
+	}
+	if content, err := os.ReadFile(filepath.Join(retained, "prior")); err != nil || string(content) != "original data" {
+		t.Fatalf("prior data was deleted after failed rename: %q %v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "cardhoard.sqlite3")); err != nil {
+		t.Fatalf("restored database missing: %v", err)
+	}
+	lock, err := acquireDataLock(target)
+	if err != nil {
+		t.Fatalf("restored directory remains locked after handoff: %v", err)
+	}
+	releaseDataLock(lock)
+}
+
+func TestRestoreRejectsObjectContentThatDoesNotMatchItsAddress(t *testing.T) {
+	raw := auditArchive(t, true)
+	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := []byte("different photo bytes")
+	digest := sha256.Sum256(replacement)
+	var modified bytes.Buffer
+	writer := zip.NewWriter(&modified)
+	for _, file := range reader.File {
+		source, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(source)
+		source.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if validObjectName(file.Name) {
+			data = replacement
+		} else if file.Name == "manifest.json" {
+			var manifest archiveManifest
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			for i := range manifest.Entries {
+				if validObjectName(manifest.Entries[i].Path) {
+					manifest.Entries[i].SHA256 = hex.EncodeToString(digest[:])
+					manifest.Entries[i].Size = int64(len(replacement))
+				}
+			}
+			data, err = json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		entry, err := writer.Create(file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "prior"), []byte("original data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "modified.zip")
+	if err := os.WriteFile(archive, modified.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(target, archive); err == nil {
+		t.Fatal("accepted a photo whose content differs from its object hash")
+	}
+	if _, err := os.Stat(filepath.Join(target, "prior")); err != nil {
+		t.Fatalf("active data changed after rejected restore: %v", err)
+	}
+}
 
 func TestArchiveRestoreRoundTrip(t *testing.T) {
 	source := t.TempDir()

@@ -37,6 +37,7 @@ type Server struct {
 	dataDir, publicURL, bootstrap, webDir string
 	authMu                                sync.Mutex
 	authFailures                          map[string]authFailure
+	passwordWork                          chan struct{}
 }
 type authFailure struct {
 	Count int
@@ -357,7 +358,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "setup token is not configured")
 		return
 	}
-	if len(x.Username) < 3 || len(x.Username) > 40 || len(x.Password) < 12 || len(x.Password) > 256 {
+	x.Username = strings.TrimSpace(x.Username)
+	if len(x.Username) < 3 || len(x.Username) > 40 || strings.ContainsAny(x.Username, "\r\n\t") || len(x.Password) < 12 || len(x.Password) > 256 {
 		fail(w, 400, "username must be 3–40 characters and password at least 12 characters")
 		return
 	}
@@ -366,6 +368,11 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "invalid setup token")
 		return
 	}
+	if !s.beginPasswordWork() {
+		fail(w, 429, "authentication is busy; try again shortly")
+		return
+	}
+	defer s.endPasswordWork()
 	tx, e := s.db.BeginTx(r.Context(), nil)
 	if e != nil {
 		fail(w, 500, "database error")
@@ -378,7 +385,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := id()
-	if _, e = tx.Exec(`INSERT INTO users(id,username,password_hash) VALUES(?,?,?)`, uid, strings.TrimSpace(x.Username), passwordHash(x.Password)); e != nil {
+	if _, e = tx.Exec(`INSERT INTO users(id,username,password_hash) VALUES(?,?,?)`, uid, x.Username, passwordHash(x.Password)); e != nil {
 		fail(w, 400, "username unavailable")
 		return
 	}
@@ -398,15 +405,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &x) {
 		return
 	}
+	x.Username = strings.TrimSpace(x.Username)
 	if len(x.Username) > 40 || len(x.Password) > 256 {
 		fail(w, 401, "invalid credentials")
 		return
 	}
-	key := "login:" + clientAddress(r) + ":" + x.Username
+	key := "login:" + clientAddress(r)
 	if !s.authAllowed(key) {
 		fail(w, 429, "too many attempts; try again later")
 		return
 	}
+	if !s.beginPasswordWork() {
+		fail(w, 429, "authentication is busy; try again shortly")
+		return
+	}
+	defer s.endPasswordWork()
 	var uid, stored string
 	e := s.db.QueryRow(`SELECT id,password_hash FROM users WHERE username=?`, x.Username).Scan(&uid, &stored)
 	if e != nil || !verifyPassword(stored, x.Password) {
@@ -422,6 +435,25 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.authClear(key)
 	jsonOut(w, 200, map[string]string{"username": x.Username})
 }
+
+// Argon2 uses 64 MiB per operation. Bound concurrent password work across all
+// endpoints so unauthenticated requests cannot exhaust the service's memory.
+func (s *Server) beginPasswordWork() bool {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if s.passwordWork == nil {
+		s.passwordWork = make(chan struct{}, 2)
+	}
+	select {
+	case s.passwordWork <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) endPasswordWork() { <-s.passwordWork }
+
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request, uid string) error {
 	token := id() + id()
 	expires := time.Now().Add(14 * 24 * time.Hour)
@@ -531,9 +563,15 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 	out := []Collection{}
 	for rows.Next() {
 		var c Collection
-		if rows.Scan(&c.ID, &c.Name, &c.Description, &c.Count) == nil {
-			out = append(out, c)
+		if rows.Scan(&c.ID, &c.Name, &c.Description, &c.Count) != nil {
+			fail(w, 500, "collections unavailable")
+			return
 		}
+		out = append(out, c)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "collections unavailable")
+		return
 	}
 	jsonOut(w, 200, out)
 }
@@ -570,9 +608,15 @@ func (s *Server) locations(w http.ResponseWriter, r *http.Request) {
 	out := []Location{}
 	for rows.Next() {
 		var x Location
-		if rows.Scan(&x.ID, &x.Name) == nil {
-			out = append(out, x)
+		if rows.Scan(&x.ID, &x.Name) != nil {
+			fail(w, 500, "locations unavailable")
+			return
 		}
+		out = append(out, x)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "locations unavailable")
+		return
 	}
 	jsonOut(w, 200, out)
 }
@@ -670,9 +714,15 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	out := []Item{}
 	for rows.Next() {
 		i, e := scanItem(rows)
-		if e == nil {
-			out = append(out, i)
+		if e != nil {
+			fail(w, 500, "items unavailable")
+			return
 		}
+		out = append(out, i)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "items unavailable")
+		return
 	}
 	jsonOut(w, 200, out)
 }
@@ -744,15 +794,23 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	case "GET":
 		old.Photos = []Photo{}
 		rows, e := s.db.QueryContext(r.Context(), `SELECT id,name FROM photos WHERE item_id=? ORDER BY created_at DESC`, iid)
-		if e == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var p Photo
-				if rows.Scan(&p.ID, &p.Name) == nil {
-					p.URL = "/api/photos/" + p.ID
-					old.Photos = append(old.Photos, p)
-				}
+		if e != nil {
+			fail(w, 500, "photos unavailable")
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p Photo
+			if rows.Scan(&p.ID, &p.Name) != nil {
+				fail(w, 500, "photos unavailable")
+				return
 			}
+			p.URL = "/api/photos/" + p.ID
+			old.Photos = append(old.Photos, p)
+		}
+		if rows.Err() != nil {
+			fail(w, 500, "photos unavailable")
+			return
 		}
 		jsonOut(w, 200, old)
 	case "PUT":

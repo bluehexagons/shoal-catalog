@@ -36,8 +36,19 @@ func TestRelatedCopiesKeepSeparateConditionAndHistory(t *testing.T) {
 	r.SetPathValue("id", second.ID)
 	s.relatedItems(response, r)
 	var related []Item
-	if err := json.Unmarshal(response.Body.Bytes(), &related); err != nil || response.Code != 200 || len(related) != 2 || related[0].Details["printRun"] != "Shadowless" || related[1].Details["printRun"] != "Unlimited" || related[0].Notes == related[1].Notes {
+	if err := json.Unmarshal(response.Body.Bytes(), &related); err != nil || response.Code != 200 || len(related) != 2 {
 		t.Fatalf("related copies: %d %s %v", response.Code, response.Body.String(), err)
+	}
+	// Records created in the same second are ordered by random ID, so match by
+	// identity rather than assuming the first copy always appears first.
+	for _, copy := range related {
+		want := first
+		if copy.ID == second.ID {
+			want = second
+		}
+		if copy.ID != want.ID || copy.Details["printRun"] != want.Details["printRun"] || copy.Notes != want.Notes || copy.Condition != want.Condition {
+			t.Fatalf("related copy lost independent details: %+v", copy)
+		}
 	}
 	if _, err := s.db.Exec(`INSERT INTO collections VALUES('other','u','Other','','2026-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)

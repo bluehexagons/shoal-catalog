@@ -111,6 +111,18 @@ func (s *Server) listing(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "listing unavailable")
+		return
+	}
+	defer tx.Rollback()
+	// Availability must be checked in the same transaction as the listing write.
+	// A sale or archive may have committed after the initial item lookup.
+	if err = tx.QueryRowContext(r.Context(), `SELECT status FROM items WHERE id=? AND archived_at IS NULL`, item.ID).Scan(&item.Status); err != nil {
+		fail(w, 409, "item is no longer available")
+		return
+	}
 	if listing.State == "ready" || listing.State == "posted" {
 		if listing.PriceMinor == nil || len(listing.PhotoIDs) == 0 {
 			fail(w, 400, "ready listings need a price and a photo")
@@ -127,12 +139,6 @@ func (s *Server) listing(w http.ResponseWriter, r *http.Request) {
 	}
 	photoJSON, _ := json.Marshal(listing.PhotoIDs)
 	now := time.Now().UTC().Format(time.RFC3339)
-	tx, err := s.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		fail(w, 500, "listing unavailable")
-		return
-	}
-	defer tx.Rollback()
 	_, err = tx.ExecContext(r.Context(), `INSERT INTO listings(id,item_id,title,description,price_minor,currency,channel,state,photo_ids_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET title=excluded.title,description=excluded.description,price_minor=excluded.price_minor,currency=excluded.currency,channel=excluded.channel,state=excluded.state,photo_ids_json=excluded.photo_ids_json,updated_at=excluded.updated_at`, id(), item.ID, listing.Title, listing.Description, listing.PriceMinor, listing.Currency, listing.Channel, listing.State, string(photoJSON), now, now)
 	if err == nil && listing.PriceMinor != nil {
 		_, err = tx.ExecContext(r.Context(), `UPDATE items SET asking_price_minor=?,currency=? WHERE id=?`, listing.PriceMinor, listing.Currency, item.ID)

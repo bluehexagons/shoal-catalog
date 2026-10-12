@@ -39,6 +39,10 @@ func releaseDataLock(file *os.File) { _ = unix.Flock(int(file.Fd()), unix.LOCK_U
 // Restore validates an archive before replacing the target. The old directory remains
 // beside the restored one for operator rollback. The server must be stopped.
 func Restore(dataDir, archivePath string) error {
+	return restore(dataDir, archivePath, os.Rename)
+}
+
+func restore(dataDir, archivePath string, retain func(string, string) error) error {
 	if dataDir == "" {
 		return errors.New("DATA_DIR must be set for restore")
 	}
@@ -116,6 +120,9 @@ func Restore(dataDir, archivePath string) error {
 		if entry.Size < 0 || uint64(entry.Size) != files[entry.Path].UncompressedSize64 || len(entry.SHA256) != 64 {
 			return fmt.Errorf("invalid manifest metadata: %s", entry.Path)
 		}
+		if validObjectName(entry.Path) && filepath.Base(entry.Path) != entry.SHA256 {
+			return fmt.Errorf("object hash does not match manifest checksum: %s", entry.Path)
+		}
 		declared[entry.Path] = entry
 	}
 	if len(declared) != len(files)-1 {
@@ -126,7 +133,12 @@ func Restore(dataDir, archivePath string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	cleanupStage := true
+	defer func() {
+		if cleanupStage {
+			os.RemoveAll(stage)
+		}
+	}()
 	for _, f := range archive.File {
 		if f.Name == "manifest.json" {
 			continue
@@ -222,9 +234,11 @@ func Restore(dataDir, archivePath string) error {
 	if err = os.Rename(filepath.Join(stage, "database.sqlite"), filepath.Join(stage, "cardhoard.sqlite3")); err != nil {
 		return err
 	}
-	if err = os.WriteFile(filepath.Join(stage, ".lock"), nil, 0600); err != nil {
+	stageLock, err := acquireDataLock(stage)
+	if err != nil {
 		return err
 	}
+	defer releaseDataLock(stageLock)
 	backup := target + ".before-restore-" + time.Now().UTC().Format("20060102T150405")
 	if _, err = os.Stat(backup); err == nil {
 		return fmt.Errorf("backup path already exists: %s", backup)
@@ -232,9 +246,11 @@ func Restore(dataDir, archivePath string) error {
 	if err = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, target, unix.RENAME_EXCHANGE); err != nil {
 		return fmt.Errorf("atomic restore switch unavailable: %w", err)
 	}
-	if err = os.Rename(stage, backup); err != nil {
-		log.Printf("restored data is active; prior data remains at %s", stage)
-		return err
+	// After the exchange, stage contains the original data. Never clean it up,
+	// even when moving it to the rollback directory fails.
+	cleanupStage = false
+	if err = retain(stage, backup); err != nil {
+		return fmt.Errorf("restored data is active; prior data remains at %s: %w", stage, err)
 	}
 	log.Printf("restore complete; previous data retained at %s", backup)
 	return nil
