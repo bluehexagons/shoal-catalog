@@ -1010,27 +1010,20 @@ h3 {
 .text-button:hover {
   text-decoration: underline;
 }
-.drawer-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  justify-content: flex-end;
+.drawer::backdrop {
   background: var(--scrim);
 }
-.scrim-close {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border: 0;
-  background: transparent;
+body:has(dialog:modal) {
+  overflow: hidden;
 }
 .drawer {
   --kind-ink: var(--warm);
   --kind-wash: var(--warm-wash);
   --kind-surface: var(--warm-surface);
-  position: relative;
-  margin: 0;
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0 0 0 auto;
+  padding: 0;
   border: 0;
   max-width: none;
   max-height: none;

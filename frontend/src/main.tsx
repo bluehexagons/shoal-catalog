@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon, type IconName } from "./icons";
+import { moneyLabel, moneyText, parseMoney } from "./money";
 import "./style.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -165,23 +166,6 @@ const emptyDraft = (): ItemDraft => ({
   currency: "USD",
 });
 
-function parseMoney(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(trimmed);
-  if (!match) throw new Error("Enter an amount with up to two decimal places.");
-  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
-}
-
-function moneyText(value: number | null | undefined): string {
-  if (value == null) return "";
-  return `${Math.floor(value / 100)}.${String(value % 100).padStart(2, "0")}`;
-}
-
-function moneyLabel(value: number | null | undefined, currency: string): string {
-  return value == null ? "—" : `${currency} ${moneyText(value)}`;
-}
-
 function variantLabel(item: Item): string {
   return [
     item.details?.printRun,
@@ -243,6 +227,39 @@ function Field({
       <span>{label}</span>
       {children}
     </label>
+  );
+}
+
+function Pagination({
+  page,
+  loading,
+  onPage,
+}: {
+  page: InventoryPage | null;
+  loading: boolean;
+  onPage: (offset: number) => void;
+}) {
+  if (!page || page.total <= page.limit) return null;
+  return (
+    <nav className="inventory-pagination" aria-label="Item pages">
+      <button
+        className="button quiet"
+        disabled={loading || page.offset === 0}
+        onClick={() => onPage(Math.max(0, page.offset - page.limit))}
+      >
+        Previous
+      </button>
+      <span className="muted">
+        Page {Math.floor(page.offset / page.limit) + 1} of {Math.ceil(page.total / page.limit)}
+      </span>
+      <button
+        className="button quiet"
+        disabled={loading || page.offset + page.limit >= page.total}
+        onClick={() => onPage(page.offset + page.limit)}
+      >
+        Next
+      </button>
+    </nav>
   );
 }
 
@@ -612,6 +629,8 @@ function App() {
   const [view, setView] = useState<View>("overview");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  const [collectionPage, setCollectionPage] = useState<InventoryPage | null>(null);
+  const [collectionOffset, setCollectionOffset] = useState(0);
   const [locations, setLocations] = useState<Location[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
@@ -646,6 +665,8 @@ function App() {
   const [archiveFile, setArchiveFile] = useState<File | null>(null);
   const selectedRequest = useRef(0);
   const collectionRequest = useRef(0);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const drawerOpen = Boolean(selected || editor);
 
   const active = collections.find((c) => c.id === activeId) ?? null;
   const selectedId = selected?.id;
@@ -671,6 +692,28 @@ function App() {
     document.documentElement.dataset.theme = account?.theme ?? "auto";
   }, [account?.theme]);
   useEffect(() => {
+    const dialog = drawer.current;
+    if (!drawerOpen || !dialog) return;
+    function closeOnBackdrop(event: MouseEvent) {
+      if (!dialog || event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
+      )
+        closeDrawer();
+    }
+    dialog.addEventListener("click", closeOnBackdrop);
+    dialog.showModal();
+    if (editor) dialog.querySelector<HTMLInputElement>("input")?.focus();
+    return () => {
+      dialog.removeEventListener("click", closeOnBackdrop);
+      dialog.close();
+    };
+  }, [drawerOpen, editor]);
+  useEffect(() => {
     if (!selectedId || editor) return;
     const controller = new AbortController();
     api<Item[]>(`/api/items/${selectedId}/related`, { signal: controller.signal })
@@ -684,14 +727,18 @@ function App() {
     const timer = window.setTimeout(
       () => {
         Promise.all([
-          api<Item[]>(`/api/collections/${activeId}/items?q=${encodeURIComponent(query)}`, {
-            signal: controller.signal,
-          }),
+          api<InventoryPage>(
+            `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, limit: "50", offset: String(collectionOffset) })}`,
+            {
+              signal: controller.signal,
+            },
+          ),
           api<Location[]>(`/api/collections/${activeId}/locations`, { signal: controller.signal }),
         ])
           .then(([found, places]) => {
             if (!controller.signal.aborted) {
-              setItems(found);
+              setItems(found.items);
+              setCollectionPage(found);
               setLocations(places);
               setLoading(false);
             }
@@ -709,7 +756,7 @@ function App() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [activeId, query, view, session?.authenticated]);
+  }, [activeId, query, collectionOffset, view, session?.authenticated]);
   useEffect(() => {
     if (view !== "inventory" || !session?.authenticated) return;
     const controller = new AbortController();
@@ -761,11 +808,19 @@ function App() {
     if (!id) return;
     const request = collectionRequest.current;
     const [found, places] = await Promise.all([
-      api<Item[]>(`/api/collections/${id}/items?q=${encodeURIComponent(query)}`),
+      api<InventoryPage>(
+        `/api/inventory?${new URLSearchParams({ collection: id, q: query, limit: "50", offset: String(collectionOffset) })}`,
+      ),
       api<Location[]>(`/api/collections/${id}/locations`),
     ]);
     if (collectionRequest.current === request) {
-      setItems(found);
+      if (found.total > 0 && found.offset >= found.total) {
+        setCollectionOffset(Math.floor((found.total - 1) / found.limit) * found.limit);
+        setLoading(true);
+      } else {
+        setItems(found.items);
+        setCollectionPage(found);
+      }
       setLocations(places);
     }
     await refreshCollections();
@@ -776,6 +831,8 @@ function App() {
     setSelected(null);
     setEditor(null);
     setQuery("");
+    setCollectionOffset(0);
+    setCollectionPage(null);
     setError("");
     setNotice("");
     setShowCollectionForm(false);
@@ -820,6 +877,7 @@ function App() {
   }
   function closeDrawer() {
     selectedRequest.current++;
+    drawer.current?.close();
     setSelected(null);
     setEditor(null);
   }
@@ -1044,7 +1102,8 @@ function App() {
                 value={authName}
                 onChange={(e) => setAuthName(e.target.value)}
                 required
-                maxLength={100}
+                minLength={3}
+                maxLength={40}
               />
             </Field>
             <Field label="Password">
@@ -1055,6 +1114,7 @@ function App() {
                 onChange={(e) => setAuthPassword(e.target.value)}
                 required
                 minLength={12}
+                maxLength={256}
               />
             </Field>
             {!session.configured && (
@@ -1266,6 +1326,7 @@ function App() {
                     <input
                       placeholder="Title, SKU, or detail"
                       value={inventoryFilters.q}
+                      maxLength={100}
                       onChange={(e) => updateInventoryFilter("q", e.target.value)}
                     />
                   </span>
@@ -1412,34 +1473,14 @@ function App() {
                 ))}
               </div>
             )}
-            {inventoryPage && inventoryPage.total > inventoryPage.limit && (
-              <div className="inventory-pagination">
-                <button
-                  className="button quiet"
-                  disabled={inventoryLoading || inventoryOffset === 0}
-                  onClick={() => {
-                    setInventoryOffset(Math.max(0, inventoryOffset - 50));
-                    setInventoryLoading(true);
-                  }}
-                >
-                  Previous
-                </button>
-                <span className="muted">
-                  Page {Math.floor(inventoryOffset / 50) + 1} of{" "}
-                  {Math.ceil(inventoryPage.total / 50)}
-                </span>
-                <button
-                  className="button quiet"
-                  disabled={inventoryLoading || inventoryOffset + 50 >= inventoryPage.total}
-                  onClick={() => {
-                    setInventoryOffset(inventoryOffset + 50);
-                    setInventoryLoading(true);
-                  }}
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <Pagination
+              page={inventoryPage}
+              loading={inventoryLoading}
+              onPage={(offset) => {
+                setInventoryOffset(offset);
+                setInventoryLoading(true);
+              }}
+            />
           </div>
         )}
         {view === "collection" && (
@@ -1472,16 +1513,21 @@ function App() {
                 <input
                   placeholder="Search title, notes, or details"
                   value={query}
+                  maxLength={100}
                   onChange={(e) => {
                     collectionRequest.current++;
                     setQuery(e.target.value);
+                    setCollectionOffset(0);
+                    setCollectionPage(null);
                     setLoading(true);
                     setItems([]);
                   }}
                 />
               </label>
               <span className="toolbar-count">
-                {loading ? "Loading…" : `${items.length} ${items.length === 1 ? "item" : "items"}`}
+                {loading
+                  ? "Loading…"
+                  : `${collectionPage?.total ?? 0} ${collectionPage?.total === 1 ? "item" : "items"}`}
               </span>
             </div>
             {loading ? (
@@ -1523,6 +1569,15 @@ function App() {
                 ))}
               </div>
             )}
+            <Pagination
+              page={collectionPage}
+              loading={loading}
+              onPage={(offset) => {
+                collectionRequest.current++;
+                setCollectionOffset(offset);
+                setLoading(true);
+              }}
+            />
           </div>
         )}
         {view === "account" && (
@@ -1584,7 +1639,8 @@ function App() {
                     value={nextUsername}
                     onChange={(e) => setNextUsername(e.target.value)}
                     required
-                    maxLength={100}
+                    minLength={3}
+                    maxLength={40}
                   />
                 </Field>
                 <Field label="Current password">
@@ -1650,10 +1706,10 @@ function App() {
         )}
       </main>
       {(selected || editor) && (
-        <div className="drawer-scrim">
-          <button className="scrim-close" onClick={closeDrawer} aria-label="Close item panel" />
+        <>
           <dialog
-            open
+            ref={drawer}
+            onCancel={closeDrawer}
             className="drawer"
             data-kind={selected?.kind ?? draft.kind}
             aria-modal="true"
@@ -1685,7 +1741,6 @@ function App() {
                       onChange={(e) => setDraft({ ...draft, title: e.target.value })}
                       required
                       maxLength={160}
-                      autoFocus
                     />
                   </Field>
                   <Field label="Type">
@@ -2087,7 +2142,7 @@ function App() {
               )
             )}
           </dialog>
-        </div>
+        </>
       )}
     </div>
   );
