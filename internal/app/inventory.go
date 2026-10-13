@@ -1,7 +1,9 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -12,29 +14,21 @@ type inventoryPage struct {
 	Offset int    `json:"offset"`
 }
 
-func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
-	params := r.URL.Query()
+func inventoryQuery(params url.Values, uid string) (string, []any, string, error) {
 	query := strings.TrimSpace(params.Get("q"))
 	status := params.Get("status")
 	kind := params.Get("kind")
 	collection := params.Get("collection")
-	listingState := params.Get("listing")
-	if len(query) > 100 || len(kind) > 80 || len(collection) > 64 || len(listingState) > 20 {
-		fail(w, 400, "invalid inventory filter")
-		return
+	listing := params.Get("listing")
+	location := params.Get("location")
+	if len(query) > 100 || len(kind) > 80 || len(collection) > 64 || len(listing) > 20 || len(location) > 64 {
+		return "", nil, "", fmt.Errorf("invalid inventory filter")
 	}
 	if status != "" && status != "owned" && status != "available" && status != "reserved" && status != "sold" && status != "traded" {
-		fail(w, 400, "invalid status filter")
-		return
+		return "", nil, "", fmt.Errorf("invalid status filter")
 	}
-	if listingState != "" && listingState != "none" && listingState != "draft" && listingState != "ready" && listingState != "posted" && listingState != "ended" {
-		fail(w, 400, "invalid listing filter")
-		return
-	}
-	limit, offset, err := pageParams(params)
-	if err != nil {
-		fail(w, 400, err.Error())
-		return
+	if listing != "" && listing != "none" && listing != "draft" && listing != "ready" && listing != "posted" && listing != "ended" {
+		return "", nil, "", fmt.Errorf("invalid listing filter")
 	}
 	archiveClause := "archived_at IS NULL"
 	if params.Has("archived") {
@@ -43,22 +37,48 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 			archiveClause = "archived_at IS NOT NULL"
 		case "false":
 		default:
-			fail(w, 400, "archived must be true or false")
-			return
+			return "", nil, "", fmt.Errorf("archived must be true or false")
 		}
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 	where := ` WHERE ` + archiveClause + ` AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
-		AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
-		AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')
-		AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)`
-	args := []any{s.userID(r), collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, pattern, pattern, listingState, listingState}
+ AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
+ AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')
+ AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)
+ AND (?='' OR (?='none' AND location_id IS NULL) OR location_id=?)`
+	args := []any{uid, collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, pattern, pattern, listing, listing, location, location, location}
+	sorts := map[string]string{
+		"": "created_at DESC,id DESC", "newest": "created_at DESC,id DESC", "oldest": "created_at,id",
+		"title":      "title COLLATE NOCASE,id",
+		"set":        "COALESCE(json_extract(details_json,'$.set'),'') COLLATE NOCASE,CAST(COALESCE(json_extract(details_json,'$.cardNumber'),'0') AS INTEGER),COALESCE(json_extract(details_json,'$.cardNumber'),'') COLLATE NOCASE,title COLLATE NOCASE,id",
+		"price_asc":  "currency,asking_price_minor IS NULL,asking_price_minor,id",
+		"price_desc": "currency,asking_price_minor IS NULL,asking_price_minor DESC,id",
+		"location":   "COALESCE((SELECT name FROM locations WHERE id=items.location_id),'') COLLATE NOCASE,title COLLATE NOCASE,id",
+	}
+	order, ok := sorts[params.Get("sort")]
+	if !ok {
+		return "", nil, "", fmt.Errorf("invalid sort order")
+	}
+	return where, args, order, nil
+}
+
+func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pageParams(r.URL.Query())
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	where, args, order, err := inventoryQuery(r.URL.Query(), s.userID(r))
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
 	page := inventoryPage{Items: []Item{}, Limit: limit, Offset: offset}
-	if err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM items`+where, args...).Scan(&page.Total); err != nil {
+	if err = s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM items`+where, args...).Scan(&page.Total); err != nil {
 		fail(w, 500, "inventory unavailable")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	rows, err := s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		fail(w, 500, "inventory unavailable")
 		return
@@ -72,7 +92,7 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Items = append(page.Items, item)
 	}
-	if err = rows.Err(); err != nil {
+	if rows.Err() != nil {
 		fail(w, 500, "inventory unavailable")
 		return
 	}

@@ -42,7 +42,7 @@ func ResetOwnerPassword(dataDir, password string) error {
 	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version < 1 || version > 4 {
+	if version < 1 || version > schemaVersion {
 		return fmt.Errorf("unsupported database schema version %d", version)
 	}
 	tx, err := db.Begin()

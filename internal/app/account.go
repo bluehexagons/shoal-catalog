@@ -6,13 +6,14 @@ import (
 )
 
 type Account struct {
+	UserID   string `json:"userId"`
 	Username string `json:"username"`
 	Theme    string `json:"theme"`
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	uid := s.userID(r)
-	var account Account
+	account := Account{UserID: uid}
 	var stored string
 	if r.Method == "GET" {
 		if err := s.db.QueryRowContext(r.Context(), `SELECT username,theme FROM users WHERE id=?`, uid).Scan(&account.Username, &account.Theme); err != nil {

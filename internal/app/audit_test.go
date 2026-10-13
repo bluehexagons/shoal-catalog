@@ -82,7 +82,7 @@ func TestListingRechecksAvailabilityAfterConcurrentSaleOrArchive(t *testing.T) {
 			s := featureServer(t)
 			if _, err := s.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z');
 				INSERT INTO items(id,collection_id,title,kind,remaining_quantity,created_at) VALUES('i','c','Card','Trading card',1,'2026-01-01T00:00:00Z');
-				INSERT INTO photos VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, strings.Repeat("a", 64)); err != nil {
+				INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, strings.Repeat("a", 64)); err != nil {
 				t.Fatal(err)
 			}
 			body := []byte(`{"title":"Card","priceMinor":100,"currency":"USD","channel":"Shop","state":"posted","photoIds":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}`)

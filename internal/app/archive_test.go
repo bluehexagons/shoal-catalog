@@ -34,7 +34,7 @@ func auditArchive(t *testing.T, withPhoto bool) []byte {
 		}
 		if _, err := s.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z');
 			INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','Card','Trading card','2026-01-01T00:00:00Z');
-			INSERT INTO photos VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, h); err != nil {
+			INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, h); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,7 +177,7 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(objectDir, hashValue), media, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO photos VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, hashValue); err != nil {
+	if _, err = db.Exec(`INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, hashValue); err != nil {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()

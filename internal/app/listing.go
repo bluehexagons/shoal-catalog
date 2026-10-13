@@ -200,7 +200,8 @@ func (s *Server) listingPacket(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		var hashValue, kind string
-		err = s.db.QueryRowContext(r.Context(), `SELECT object_hash,mime FROM photos WHERE id=? AND item_id=?`, photoID, item.ID).Scan(&hashValue, &kind)
+		var rotation int
+		err = s.db.QueryRowContext(r.Context(), `SELECT object_hash,mime,rotation FROM photos WHERE id=? AND item_id=?`, photoID, item.ID).Scan(&hashValue, &kind, &rotation)
 		if err != nil || len(hashValue) != 64 {
 			err = errors.New("listing photo unavailable")
 			break
@@ -225,7 +226,7 @@ func (s *Server) listingPacket(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		pixels = orientImage(pixels, orientation)
+		pixels = rotatePhoto(orientImage(pixels, orientation), rotation)
 		extension := ".jpg"
 		if kind == "image/png" {
 			extension = ".png"

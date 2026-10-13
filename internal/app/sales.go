@@ -11,26 +11,29 @@ import (
 // A sale is a private, immutable record. Its ID is supplied by the client so
 // retrying a request after a lost response cannot consume stock twice.
 type Sale struct {
-	ID            string `json:"id"`
-	ItemID        string `json:"itemId"`
-	Quantity      int    `json:"quantity"`
-	GrossMinor    int64  `json:"grossMinor"`
-	FeesMinor     int64  `json:"feesMinor"`
-	ShippingMinor int64  `json:"shippingMinor"`
-	CostBasis     *int64 `json:"costBasisMinor"`
-	Currency      string `json:"currency"`
-	Channel       string `json:"channel"`
-	SoldAt        string `json:"soldAt"`
-	Notes         string `json:"notes"`
-	CreatedAt     string `json:"createdAt"`
-	NetMinor      int64  `json:"netMinor"`
-	ResultMinor   *int64 `json:"resultMinor"`
+	ID             string `json:"id"`
+	ItemID         string `json:"itemId"`
+	Quantity       int    `json:"quantity"`
+	GrossMinor     int64  `json:"grossMinor"`
+	FeesMinor      int64  `json:"feesMinor"`
+	ShippingMinor  int64  `json:"shippingMinor"`
+	CostBasis      *int64 `json:"costBasisMinor"`
+	Currency       string `json:"currency"`
+	Channel        string `json:"channel"`
+	SoldAt         string `json:"soldAt"`
+	Notes          string `json:"notes"`
+	CreatedAt      string `json:"createdAt"`
+	PriorStatus    string `json:"-"`
+	ReversedAt     string `json:"reversedAt"`
+	ReversalReason string `json:"reversalReason"`
+	NetMinor       int64  `json:"netMinor"`
+	ResultMinor    *int64 `json:"resultMinor"`
 }
 
 func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 	var sale Sale
 	var basis sql.NullInt64
-	err := row.Scan(&sale.ID, &sale.ItemID, &sale.Quantity, &sale.GrossMinor, &sale.FeesMinor, &sale.ShippingMinor, &basis, &sale.Currency, &sale.Channel, &sale.SoldAt, &sale.Notes, &sale.CreatedAt)
+	err := row.Scan(&sale.ID, &sale.ItemID, &sale.Quantity, &sale.GrossMinor, &sale.FeesMinor, &sale.ShippingMinor, &basis, &sale.Currency, &sale.Channel, &sale.SoldAt, &sale.Notes, &sale.CreatedAt, &sale.PriorStatus, &sale.ReversedAt, &sale.ReversalReason)
 	if err != nil {
 		return sale, err
 	}
@@ -43,7 +46,7 @@ func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 	return sale, nil
 }
 
-const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at FROM sales`
+const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status,COALESCE((SELECT created_at FROM sale_reversals WHERE sale_id=sales.id),''),COALESCE((SELECT reason FROM sale_reversals WHERE sale_id=sales.id),'') FROM sales`
 
 func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
 	item, ok := s.ownedItemRecord(r)
@@ -127,7 +130,7 @@ func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
 	sale.ItemID = item.ID
 	sale.SoldAt = now
 	sale.CreatedAt = now
-	_, err = tx.ExecContext(r.Context(), `INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, sale.ID, sale.ItemID, sale.Quantity, sale.GrossMinor, sale.FeesMinor, sale.ShippingMinor, sale.CostBasis, sale.Currency, sale.Channel, sale.SoldAt, sale.Notes, sale.CreatedAt)
+	_, err = tx.ExecContext(r.Context(), `INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, sale.ID, sale.ItemID, sale.Quantity, sale.GrossMinor, sale.FeesMinor, sale.ShippingMinor, sale.CostBasis, sale.Currency, sale.Channel, sale.SoldAt, sale.Notes, sale.CreatedAt, status)
 	if err == nil {
 		var updated sql.Result
 		updated, err = tx.ExecContext(r.Context(), `UPDATE items SET remaining_quantity=remaining_quantity-?,status=CASE WHEN remaining_quantity=? THEN 'sold' ELSE status END WHERE id=? AND archived_at IS NULL AND status NOT IN ('sold','traded') AND remaining_quantity>=?`, sale.Quantity, sale.Quantity, item.ID, sale.Quantity)

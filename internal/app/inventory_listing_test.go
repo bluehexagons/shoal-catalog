@@ -133,7 +133,7 @@ func TestListingPacketOmitsPrivateFieldsAndOriginalMetadata(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, hashValue), original.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`INSERT INTO photos VALUES(?,?,?,?,?,?)`, photoID, "i", hashValue, "camera.jpg", "image/jpeg", "2026-01-01T00:00:00Z"); err != nil {
+	if _, err = s.db.Exec(`INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, photoID, "i", hashValue, "camera.jpg", "image/jpeg", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
 	invalid := httptest.NewRecorder()

@@ -168,6 +168,48 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	if err != nil {
 		return result, err
 	}
+	rows, err = source.QueryContext(ctx, `SELECT collection_id,name,draft_json FROM templates ORDER BY name,id`)
+	if err != nil {
+		return result, err
+	}
+	for rows.Next() {
+		var cid, name, body string
+		if err = rows.Scan(&cid, &name, &body); err != nil {
+			break
+		}
+		newCID, ok := collections[cid]
+		if !ok {
+			err = errors.New("template collection missing")
+			break
+		}
+		var draft Item
+		if err = json.Unmarshal([]byte(body), &draft); err != nil {
+			break
+		}
+		if draft.LocationID != "" {
+			mapped, ok := locations[draft.LocationID]
+			if !ok {
+				err = errors.New("template location missing")
+				break
+			}
+			draft.LocationID = mapped
+		}
+		draft.FamilyID = ""
+		draft.ID = ""
+		draft.SKU = ""
+		encoded, _ := json.Marshal(draft)
+		_, err = tx.ExecContext(ctx, `INSERT INTO templates(id,owner_id,collection_id,name,draft_json) VALUES(?,?,?,?,?)`, id(), ownerID, newCID, name, string(encoded))
+		if err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return result, err
+	}
 	items := map[string]string{}
 	families := map[string]string{}
 	rows, err = source.QueryContext(ctx, `SELECT id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,archived_at,details_json,sku,asking_price_minor,cost_minor,currency FROM items`)
@@ -226,13 +268,14 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	}
 	copied := map[string]bool{}
 	photoIDs := map[string]string{}
-	rows, err = source.QueryContext(ctx, `SELECT id,item_id,object_hash,name,mime,created_at FROM photos`)
+	rows, err = source.QueryContext(ctx, `SELECT id,item_id,object_hash,name,mime,created_at,sort_order,rotation FROM photos`)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
 		var oldID, itemID, hashValue, name, kind, created string
-		if err = rows.Scan(&oldID, &itemID, &hashValue, &name, &kind, &created); err != nil {
+		var order, rotation int
+		if err = rows.Scan(&oldID, &itemID, &hashValue, &name, &kind, &created, &order, &rotation); err != nil {
 			break
 		}
 		newItem, ok := items[itemID]
@@ -247,7 +290,7 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			copied[hashValue] = true
 		}
 		newID := id()
-		_, err = tx.ExecContext(ctx, `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, newID, newItem, hashValue, name, kind, created)
+		_, err = tx.ExecContext(ctx, `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at,sort_order,rotation) VALUES(?,?,?,?,?,?,?,?)`, newID, newItem, hashValue, name, kind, created, order, rotation)
 		if err != nil {
 			break
 		}
@@ -320,9 +363,15 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 			err = errors.New("archive sale has no item")
 			break
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id(), newItem, sale.Quantity, sale.GrossMinor, sale.FeesMinor, sale.ShippingMinor, sale.CostBasis, sale.Currency, sale.Channel, sale.SoldAt, sale.Notes, sale.CreatedAt)
+		newSaleID := id()
+		_, err = tx.ExecContext(ctx, `INSERT INTO sales(id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, newSaleID, newItem, sale.Quantity, sale.GrossMinor, sale.FeesMinor, sale.ShippingMinor, sale.CostBasis, sale.Currency, sale.Channel, sale.SoldAt, sale.Notes, sale.CreatedAt, sale.PriorStatus)
 		if err != nil {
 			break
+		}
+		if sale.ReversedAt != "" {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO sale_reversals VALUES(?,?,?)`, newSaleID, sale.ReversalReason, sale.ReversedAt); err != nil {
+				break
+			}
 		}
 		result.Sales++
 	}

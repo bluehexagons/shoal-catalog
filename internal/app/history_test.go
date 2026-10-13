@@ -47,7 +47,7 @@ func TestArchiveRestorePreservesRecordsAndDoesNotRepost(t *testing.T) {
 		t.Fatal(err)
 	}
 	photoID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	if _, err := s.db.Exec(`INSERT INTO photos VALUES(?,?,?,?,?,?)`, photoID, item.ID, h, "front.png", "image/png", item.CreatedAt); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, photoID, item.ID, h, "front.png", "image/png", item.CreatedAt); err != nil {
 		t.Fatal(err)
 	}
 	listing := callItem(s, s.listing, "PUT", "/api/items/i/listing", item.ID, `{"title":"Card lot","priceMinor":600,"currency":"USD","channel":"Shop","state":"posted","photoIds":["`+photoID+`"]}`)
