@@ -1679,3 +1679,187 @@ body:has(dialog:modal) {
     transition: none;
   }
 }
+
+/* Organization, entry tools, and record transfer. */
+.panel-controls {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.compact-form {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.compact-form h2,
+.compact-form h3,
+.bulk-tools h3 {
+  margin: 0;
+}
+.organization-section {
+  margin-bottom: 1rem;
+}
+.location-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--line);
+}
+.location-editor .field {
+  flex: 1 1 15rem;
+}
+.inline-confirm {
+  flex-basis: 100%;
+  padding: 0.8rem;
+  background: var(--soft);
+  border-radius: 0.6rem;
+}
+.inline-confirm p {
+  margin-top: 0;
+}
+.photo-actions,
+.inventory-actions,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.managed-photo {
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.managed-photo .photo-row small {
+  display: block;
+  color: var(--accent);
+}
+.photo-actions {
+  margin-top: 0.5rem;
+}
+.photo-actions .button {
+  min-height: 2.2rem;
+  padding: 0.4rem 0.7rem;
+}
+.template-controls {
+  margin-bottom: 1rem;
+  padding: 0.8rem;
+  background: var(--soft);
+  border-radius: 0.7rem;
+}
+.template-controls .form-grid {
+  margin: 0.7rem 0;
+}
+.discard-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.discard-dialog::backdrop {
+  background: var(--scrim);
+}
+.inventory-actions {
+  margin: 1rem 0;
+}
+.inventory-actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.inventory-select-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.inventory-select-row > input {
+  margin-left: 0.5rem;
+  flex: 0 0 1rem;
+}
+.inventory-select-row > .inventory-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.bulk-tools {
+  margin-bottom: 1rem;
+  padding: 1rem;
+}
+.bulk-tools .form-grid {
+  margin: 1rem 0;
+}
+.preview-table {
+  overflow-x: auto;
+}
+.preview-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.preview-table th,
+.preview-table td {
+  text-align: left;
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.preview-table th {
+  background: var(--soft);
+}
+.transfer-page details {
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+.transfer-page summary {
+  cursor: pointer;
+}
+.transfer-page details .form-grid {
+  margin-top: 1rem;
+}
+.transfer-page textarea {
+  width: 100%;
+}
+.sale-reversal {
+  grid-column: 1 / -1;
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+.toolbar .field {
+  min-width: 9rem;
+}
+@media (max-width: 640px) {
+  .toolbar .search {
+    flex-basis: 100%;
+  }
+  .inventory-select-row {
+    align-items: start;
+  }
+  .inventory-select-row > input {
+    margin-top: 1.3rem;
+  }
+  .photo-row {
+    flex-wrap: wrap;
+  }
+}
+
+.inventory-table-head {
+  padding-left: 3rem;
+}
+.inventory-select-row:has(> input) {
+  padding-right: 0.5rem;
+}
+@media (min-width: 761px) {
+  .inventory-select-row > .inventory-row {
+    min-width: 850px;
+  }
+}
+
+.compact-form > .panel-controls {
+  display: grid;
+  gap: 1rem;
+}

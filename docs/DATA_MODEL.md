@@ -105,8 +105,7 @@ field preserves existing values and exportability.
 
 The current release keeps immutable originals and builds selected listing photos
 on demand by decoding and re-encoding JPEG/PNG files. This removes camera metadata
-and applies JPEG orientation before packet download. Reusable derivatives, captions,
-and media visibility settings remain future work.
+and applies JPEG orientation and manual rotation before packet download. Photo order and cover selection are stored per attachment. Rotated display derivatives are cached under `DATA_DIR/cache/photos/`; this cache is recreatable and excluded from archives. Bounded thumbnails, captions, and media visibility settings remain future work.
 
 Original uploads live below `DATA_DIR/objects/` using a SHA-256 content address,
 for example `objects/ab/cd/<sha256>`. The database stores logical media records

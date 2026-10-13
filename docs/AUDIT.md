@@ -35,10 +35,10 @@ Browser coverage uses T3 Code's collaborative preview against temporary data: ow
 The owner deferred release and production work on 2026-10-13 until after private
 testing and real use. The recommendations below remain longer-term options;
 the immediate focus is local usability and fixes from that trial. Item activity
-history and reversible archiving have since been added.
+history and reversible archiving have since been added. The approved private-use improvements are documented in the [private testing guide](PRIVATE_TESTING.md), including mapped CSV/JSON interchange and immutable sale reversals.
 
 1. Package a reproducible release and validate a production deployment on the target host. Include binary and matching web assets, service configuration, an upgrade procedure, and a restore drill.
 2. Automate private full-archive backups to independent storage, with retention and recovery verification. Add an offline export command and capacity preflight so this can run without a browser session.
-3. Add CSV/JSON interchange with import previews and duplicate/conflict detection. This would reduce manual entry without requiring external catalogue providers.
+3. Test the implemented CSV/JSON interchange against the owner’s real spreadsheets and refine mappings based on that experience.
 4. Generate bounded thumbnails and reusable metadata-stripped export derivatives. Benchmark large collections and concurrent photo/export workloads before adding OCR or provider integrations.
 5. Make the stored activity history visible and add reversible corrections for inventory operations. Validate these workflows with a real collection before expanding sale/trade accounting.

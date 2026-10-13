@@ -8,6 +8,12 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
     restored: "Item restored",
     sold: "Sale recorded",
     "photo added": "Photo added",
+    "photo removed": "Photo removed",
+    "photos arranged": "Photo order / orientation updated",
+    "location renamed": "Location renamed",
+    "sale reversed": "Sale reversed",
+    "bulk updated": "Item updated in bulk",
+    imported: "Item imported",
     "listing draft": "Listing draft saved",
     "listing ready": "Listing marked ready",
     "listing posted": "Listing marked posted",
@@ -26,7 +32,15 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
     detail:
       event.type === "created" ||
       event.type === "updated" ||
-      event.type === "photo added" ||
+      [
+        "photo added",
+        "photo removed",
+        "photos arranged",
+        "location renamed",
+        "sale reversed",
+        "bulk updated",
+        "imported",
+      ].includes(event.type) ||
       event.type.startsWith("listing ")
         ? event.detail
         : "",

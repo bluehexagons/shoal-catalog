@@ -27,7 +27,7 @@ DATA_DIR/
   objects/ab/cd/HASH         # immutable original JPEG/PNG bytes
 ```
 
-The `cardhoard` database name and `cardhoard-archive-v1` format are retained for compatibility. `CACHE_DIR`, `BASE_PATH`, derivatives, worker caches, and retained scheduled archives are future design targets, not current runtime settings.
+The `cardhoard` database name and `cardhoard-archive-v1` format are retained for compatibility. `CACHE_DIR`, `BASE_PATH`, configurable derivative storage, worker caches, and retained scheduled archives are future design targets, not current runtime settings.
 
 `GET /healthz` returns `204` while HTTP is available. `GET /readyz` also checks database access and that the data directory accepts a temporary file. The service must hold the exclusive data-directory lock; password recovery and restore refuse an in-use directory.
 

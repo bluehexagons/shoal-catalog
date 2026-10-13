@@ -1,0 +1,110 @@
+# Private testing guide
+
+The current changes focus on personal use. Public releases, production deployment,
+and release packaging remain deferred until the owner has used and tested the app.
+
+## Updating an existing local installation
+
+Download a full archive before starting the updated service. The service migrates
+SQLite from schema 4 to schema 5 automatically, preserving existing records and
+photo cover order. Use matching frontend assets and backend code. Earlier binaries
+cannot open schema 5; rolling back requires the pre-update archive and the older
+binary. No archive format change is required, and older archives can still be
+imported or restored with the updated service.
+
+## Workflows to try
+
+Use a small trial collection before repeating these actions on valuable records.
+
+1. **Photo management:** upload two photos, choose a cover, move photos earlier or
+   later, and rotate one. Check its collection thumbnail and selected listing
+   packet. Download the original and check that its bytes are unchanged. Remove
+   a selected photo and confirm that the listing selection updates. Removing the
+   final selected photo changes a ready listing to draft or a posted listing to
+   ended. Removing a photo detaches it from the item; its immutable stored object
+   is retained on disk, while future full archives include only referenced objects.
+2. **Collection and location editing:** use **Manage collection & locations** to
+   rename a collection and a location. Check assigned items and their activity
+   history. A location used by a current or archived item cannot be removed.
+   Removing an empty location also clears that default from saved entry templates.
+3. **Draft protection:** change an item, listing, collection, location, or account
+   form, then try closing it or navigating away. Keep editing or explicitly discard.
+   Reload an interrupted item form, keep the browser's reload confirmation, and
+   use **Resume draft**. For an interrupted listing form, reopen its item to
+   recover the listing draft. Recovery uses browser session storage, is scoped to
+   the account, and is cleared on explicit discard or sign-out. It is best-effort
+   recovery within the same browser tab/session, not a server-side autosave or a
+   backup; browser storage restrictions can disable recovery.
+4. **Faster entry:** save a common form as an entry template, apply it to another
+   item, then use **Save and add another**. Common type, condition, location,
+   currency, and detail fields carry forward. Titles, SKU, copy links, notes,
+   quantity, prices, and certification/serial identifiers start fresh on the next
+   item. Template application clears SKU and copy links. Saving an existing
+   template name replaces it within that collection.
+5. **Bulk changes:** in **Inventory & listings**, select several current items or
+   an entire page, review a status/location change, and apply it. The batch succeeds
+   together or makes no changes. A chosen location must belong to every selected
+   item's collection. Marking sold or traded sets remaining stock to zero and ends
+   active listings; it does not create a sale transaction.
+6. **Import/export:** use **Import & export** with a CSV file or pasted CSV. Preview
+   the rows, map unfamiliar headers, and preview again after changing mappings.
+   Try duplicate rows, invalid quantities, and exact decimal prices. Fix invalid
+   rows before importing. Duplicate checks include archived items and use SKU, or
+   title/type/detail fields when an incoming SKU is absent. Skip duplicates is the
+   default; Allow copies deliberately creates separate records. Network retries
+   reuse an import receipt instead of creating another batch. **Undo this import**
+   archives its new items; restore them from archived inventory if needed.
+7. **Sale reversals:** record a partial sale, then reverse it with a reason. Check
+   remaining stock, the unchanged original sale amounts, the reversal annotation,
+   and item history. Reverse a final-unit sale too: prior availability is restored,
+   while ended listings stay ended. Repeated reversal requests do not restore stock
+   twice. Archived items must be restored before reversing a sale.
+8. **Browsing and backup:** filter by location or No location; sort by title,
+   set/card number, asking price, location, or creation date. Price sorting groups
+   currencies rather than converting them, with unknown prices last. Export the
+   filtered results as CSV and JSON. Download a full archive and import it into a
+   disposable installation to check photos, their order/rotation, templates, sale
+   reversals, and history together.
+
+## Record interchange limits
+
+CSV uses a header row, UTF-8, and comma, semicolon, or tab delimiters. Automatic
+header matching includes Name/Title, Type/Kind, Count/Quantity, and Price/Asking
+price. Prices are nonnegative major-unit decimals with at most two decimal places;
+JSON uses integer minor units. Types, statuses, currencies, and details follow the
+same validation as manual item entry. JSON imports use Shoal's `shoal-items-v1`
+export envelope rather than arbitrary third-party JSON.
+
+Imports accept up to 1,000 rows, with a 4 MB encoded request limit. The file picker
+accepts files below 3 MB; heavily escaped content can reach the request limit sooner.
+Exports accept up to 10,000 records; narrow the filters for larger inventories.
+Imported locations are matched by name or created in the destination collection.
+
+CSV/JSON exports contain item metadata, location names, and private notes/costs.
+They omit photos, sale history, listing drafts, activity history, templates, and
+copy-family links. For partially sold lots, quantity represents remaining stock;
+acquisition cost retains the original recorded lot cost. Sold/traded entries keep
+original quantity with no available stock. Use a full archive for faithful recovery.
+
+CSV exports escape formula-like text with a leading apostrophe and include a
+`_shoal_csv` marker so Shoal can reverse that escaping on import. External CSVs
+without this marker retain literal leading apostrophes. Spreadsheet applications
+can change escaping when resaving files; use JSON for exact automated interchange.
+See [OWASP's CSV injection guidance](https://community.owasp.org/attacks/CSV_Injection)
+for the limitations of spreadsheet escaping.
+
+## Validation recorded for this change
+
+Backend regression tests cover photo transforms and original bytes, listing
+selection integrity, sale reversal retries and subsequent stock edits, atomic
+bulk changes, location references, sorting and ownership, CSV/JSON round trips,
+invalid/mapped/duplicate rows, stale previews, import retries, schema migration,
+and archive copies of new records. Frontend tests cover money handling, entry
+field resets, and scoped draft recovery with corrupt/unavailable browser storage.
+
+A live HTTP smoke check against isolated data also exercised the registered routes, authenticated mutations, import receipts, media responses, listing packets, and origin protection.
+
+The collaborative preview loaded the setup interface against an isolated test
+instance. Its hidden preview surface prevented screenshots and effective clicks,
+so interactive desktop/mobile browser coverage of these new workflows remains
+unverified. This is a preview limitation, not a confirmed application failure.

@@ -1,87 +1,34 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon, type IconName } from "./icons";
 import { moneyLabel, moneyText, parseMoney } from "./money";
-import { describeEvent, type HistoryEvent } from "./history";
-import "./style.css";
-
-type Theme = "auto" | "light" | "dark";
-type Session = { configured: boolean; authenticated: boolean; username?: string };
-type Account = { username: string; theme: Theme };
-type Collection = { id: string; name: string; description: string; count: number };
-type Location = { id: string; name: string };
-type Photo = { id: string; name: string; url: string };
-type Item = {
-  id: string;
-  collectionId: string;
-  familyId: string;
-  title: string;
-  kind: string;
-  condition: string;
-  status: string;
-  locationId: string;
-  notes: string;
-  quantity: number;
-  remainingQuantity: number;
-  createdAt: string;
-  details: Record<string, string>;
-  photos: Photo[];
-  sku: string;
-  askingPriceMinor: number | null;
-  costMinor: number | null;
-  currency: string;
-  listingState: string;
-  archivedAt: string | null;
-};
-type ItemDraft = Pick<
+import { describeEvent } from "./history";
+import { api } from "./api";
+import { Field, Pagination } from "./ui";
+import type {
+  Theme,
+  Session,
+  Account,
+  Collection,
+  Location,
   Item,
-  | "title"
-  | "familyId"
-  | "kind"
-  | "condition"
-  | "status"
-  | "locationId"
-  | "notes"
-  | "quantity"
-  | "details"
-  | "sku"
-  | "currency"
-> & { askingPriceText: string; costText: string };
-type Listing = {
-  id: string;
-  itemId: string;
-  title: string;
-  description: string;
-  priceMinor: number | null;
-  currency: string;
-  channel: string;
-  state: "draft" | "ready" | "posted" | "ended";
-  photoIds: string[];
-};
-type InventoryPage = { items: Item[]; total: number; limit: number; offset: number };
-type HistoryPage = { events: HistoryEvent[]; total: number; limit: number; offset: number };
-type Sale = {
-  id: string;
-  quantity: number;
-  grossMinor: number;
-  feesMinor: number;
-  shippingMinor: number;
-  costBasisMinor: number | null;
-  netMinor: number;
-  resultMinor: number | null;
-  currency: string;
-  channel: string;
-  soldAt: string;
-  notes: string;
-};
-type View = "overview" | "inventory" | "collection" | "account";
-type ImportResult = {
-  collections: number;
-  items: number;
-  photos: number;
-  listings: number;
-  sales: number;
-};
+  ItemDraft,
+  Listing,
+  InventoryPage,
+  HistoryPage,
+  Sale,
+  View,
+  ImportResult,
+} from "./types";
+import { PhotoManager } from "./photo-manager";
+import { OrganizationPanel } from "./organization";
+import { TemplateControls } from "./templates";
+import { nextDraft } from "./entry";
+import { TransferPanel } from "./transfer";
+import { BulkTools } from "./bulk-tools";
+import { useUnsavedGuard } from "./unsaved";
+import { clearRecovery, readDraft, recoveryKey, type RecoveredDraft } from "./drafts";
+import "./style.css";
 
 const kinds = [
   "Trading card",
@@ -188,21 +135,6 @@ function itemIcon(kind: string): IconName {
   return "inventory";
 }
 
-async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body && !(options.body instanceof FormData))
-    headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...options, headers, credentials: "same-origin" });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(
-      typeof body.error === "string" ? body.error : `Request failed (${response.status})`,
-    );
-  }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
-}
-
 function BrandMark({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -213,58 +145,6 @@ function BrandMark({ size = 32 }: { size?: number }) {
         strokeLinecap="round"
       />
     </svg>
-  );
-}
-
-function Field({
-  label,
-  children,
-  wide = false,
-}: {
-  label: string;
-  children: ReactNode;
-  wide?: boolean;
-}) {
-  return (
-    <label className={`field${wide ? " wide" : ""}`}>
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Pagination({
-  page,
-  loading,
-  onPage,
-  label = "Item pages",
-}: {
-  page: Pick<InventoryPage, "total" | "limit" | "offset"> | null;
-  loading: boolean;
-  onPage: (offset: number) => void;
-  label?: string;
-}) {
-  if (!page || page.total <= page.limit) return null;
-  return (
-    <nav className="inventory-pagination" aria-label={label}>
-      <button
-        className="button quiet"
-        disabled={loading || page.offset === 0}
-        onClick={() => onPage(Math.max(0, page.offset - page.limit))}
-      >
-        Previous
-      </button>
-      <span className="muted">
-        Page {Math.floor(page.offset / page.limit) + 1} of {Math.ceil(page.total / page.limit)}
-      </span>
-      <button
-        className="button quiet"
-        disabled={loading || page.offset + page.limit >= page.total}
-        onClick={() => onPage(page.offset + page.limit)}
-      >
-        Next
-      </button>
-    </nav>
   );
 }
 
@@ -337,8 +217,16 @@ function HistoryPanel({ itemId, locations }: { itemId: string; locations: Locati
 function ListingPanel({
   item,
   onSaved,
+  disabled,
+  recoveryOwner,
+  onBusyChange,
+  onDirtyChange,
 }: {
   item: Item;
+  disabled: boolean;
+  recoveryOwner?: string;
+  onBusyChange: (busy: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void;
   onSaved: (state: string, price: number | null, currency: string) => void;
 }) {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -347,6 +235,20 @@ function ListingPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const storageKey = recoveryOwner ? `shoal:listing:${recoveryOwner}:${item.id}` : "";
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    if (!storageKey || !listing || loadedKey !== storageKey) return;
+    try {
+      if (dirty) sessionStorage.setItem(storageKey, JSON.stringify({ listing, priceText }));
+      else sessionStorage.removeItem(storageKey);
+    } catch {
+      /* optional recovery */
+    }
+  }, [dirty, listing, priceText, storageKey, loadedKey]);
   useEffect(() => {
     const controller = new AbortController();
     api<Listing>(`/api/items/${item.id}/listing`, { signal: controller.signal })
@@ -354,13 +256,39 @@ function ListingPanel({
         if (!controller.signal.aborted) {
           setListing(value);
           setPriceText(moneyText(value.priceMinor));
+          if (storageKey)
+            try {
+              const recovered = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+              if (
+                recovered &&
+                recovered.listing?.itemId === item.id &&
+                typeof recovered.listing.title === "string" &&
+                typeof recovered.listing.description === "string" &&
+                Array.isArray(recovered.listing.photoIds) &&
+                typeof recovered.priceText === "string"
+              ) {
+                setListing({
+                  ...value,
+                  ...recovered.listing,
+                  photoIds: recovered.listing.photoIds.filter((id: string) =>
+                    item.photos.some((photo) => photo.id === id),
+                  ),
+                });
+                setPriceText(recovered.priceText);
+                setDirty(true);
+                setNotice("Recovered your interrupted listing draft.");
+              }
+            } catch {
+              /* Ignore invalid browser drafts. */
+            }
+          setLoadedKey(storageKey);
         }
       })
       .catch((failure) => {
         if (!controller.signal.aborted) setError(failure.message);
       });
     return () => controller.abort();
-  }, [item.id]);
+  }, [item.id, item.photos, storageKey]);
   function change(changes: Partial<Listing>) {
     setListing((old) => (old ? { ...old, ...changes } : old));
     setDirty(true);
@@ -370,6 +298,7 @@ function ListingPanel({
     event.preventDefault();
     if (!listing) return;
     setBusy(true);
+    onBusyChange(true);
     setError("");
     setNotice("");
     try {
@@ -386,133 +315,148 @@ function ListingPanel({
       setError(failure instanceof Error ? failure.message : "Could not save listing");
     } finally {
       setBusy(false);
+      onBusyChange(false);
     }
   }
   return (
     <section className="listing-section">
-      <h3 className="section-title">
-        <Icon name="tag" size={19} />
-        Listing draft
-      </h3>
-      <p className="muted small-copy">
-        Prepare listing text and select the photos to share. Marking a listing as posted records its
-        status here; it does not publish it.
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
+      <fieldset className="panel-controls" disabled={disabled || busy}>
+        <h3 className="section-title">
+          <Icon name="tag" size={19} />
+          Listing draft
+        </h3>
+        <p className="muted small-copy">
+          Prepare listing text and select the photos to share. Marking a listing as posted records
+          its status here; it does not publish it.
         </p>
-      )}
-      {notice && <output className="notice">{notice}</output>}
-      {!listing ? (
-        <p className="muted">Loading listing…</p>
-      ) : (
-        <form onSubmit={save}>
-          <div className="form-grid">
-            <Field label="Listing title" wide>
-              <input
-                value={listing.title}
-                onChange={(e) => change({ title: e.target.value })}
-                maxLength={160}
-                required
-              />
-            </Field>
-            <Field label="Price">
-              <input
-                inputMode="decimal"
-                value={priceText}
-                onChange={(e) => {
-                  setPriceText(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="0.00"
-              />
-            </Field>
-            <Field label="Currency">
-              <select
-                value={listing.currency}
-                onChange={(e) => change({ currency: e.target.value })}
-              >
-                {currencies.map((currency) => (
-                  <option key={currency}>{currency}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Channel / shop">
-              <input
-                value={listing.channel}
-                onChange={(e) => change({ channel: e.target.value })}
-                maxLength={100}
-                placeholder="e.g. Local shop"
-              />
-            </Field>
-            <Field label="Listing state">
-              <select
-                value={listing.state}
-                onChange={(e) => change({ state: e.target.value as Listing["state"] })}
-              >
-                <option value="draft">Draft</option>
-                <option value="ready">Ready</option>
-                <option value="posted">Posted</option>
-                <option value="ended">Ended</option>
-              </select>
-            </Field>
-            <Field label="Description" wide>
-              <textarea
-                rows={5}
-                value={listing.description}
-                onChange={(e) => change({ description: e.target.value })}
-                maxLength={10000}
-              />
-            </Field>
-          </div>
-          <fieldset className="listing-photos">
-            <legend>Photos to include</legend>
-            {item.photos.length === 0 ? (
-              <p className="muted small-copy">Upload photos above, then select them here.</p>
-            ) : (
-              item.photos.map((photo) => (
-                <label key={photo.id} className="listing-photo-option">
-                  <input
-                    type="checkbox"
-                    checked={listing.photoIds.includes(photo.id)}
-                    onChange={(e) =>
-                      change({
-                        photoIds: e.target.checked
-                          ? [...listing.photoIds, photo.id]
-                          : listing.photoIds.filter((id) => id !== photo.id),
-                      })
-                    }
-                  />
-                  <img src={photo.url} alt="" />
-                  <span>{photo.name}</span>
-                </label>
-              ))
-            )}
-          </fieldset>
-          <div className="drawer-actions">
-            <button className="button primary" disabled={busy}>
-              <Icon name="check" />
-              Save listing
-            </button>
-            {listing.id && !dirty && listing.photoIds.length > 0 && (
-              <a className="button secondary" href={`/api/items/${item.id}/listing.zip`} download>
-                <Icon name="download" />
-                Download listing packet
-              </a>
-            )}
-          </div>
-          <p className="hint">
-            The packet includes listing text and selected photos re-encoded without camera metadata.
-            Private item notes and cost stay out of it.
+        {error && (
+          <p className="error" role="alert">
+            {error}
           </p>
-        </form>
-      )}
+        )}
+        {notice && <output className="notice">{notice}</output>}
+        {!listing ? (
+          <p className="muted">Loading listing…</p>
+        ) : (
+          <form onSubmit={save}>
+            <div className="form-grid">
+              <Field label="Listing title" wide>
+                <input
+                  value={listing.title}
+                  onChange={(e) => change({ title: e.target.value })}
+                  maxLength={160}
+                  required
+                />
+              </Field>
+              <Field label="Price">
+                <input
+                  inputMode="decimal"
+                  value={priceText}
+                  onChange={(e) => {
+                    setPriceText(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Currency">
+                <select
+                  value={listing.currency}
+                  onChange={(e) => change({ currency: e.target.value })}
+                >
+                  {currencies.map((currency) => (
+                    <option key={currency}>{currency}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Channel / shop">
+                <input
+                  value={listing.channel}
+                  onChange={(e) => change({ channel: e.target.value })}
+                  maxLength={100}
+                  placeholder="e.g. Local shop"
+                />
+              </Field>
+              <Field label="Listing state">
+                <select
+                  value={listing.state}
+                  onChange={(e) => change({ state: e.target.value as Listing["state"] })}
+                >
+                  <option value="draft">Draft</option>
+                  <option value="ready">Ready</option>
+                  <option value="posted">Posted</option>
+                  <option value="ended">Ended</option>
+                </select>
+              </Field>
+              <Field label="Description" wide>
+                <textarea
+                  rows={5}
+                  value={listing.description}
+                  onChange={(e) => change({ description: e.target.value })}
+                  maxLength={10000}
+                />
+              </Field>
+            </div>
+            <fieldset className="listing-photos">
+              <legend>Photos to include</legend>
+              {item.photos.length === 0 ? (
+                <p className="muted small-copy">Upload photos above, then select them here.</p>
+              ) : (
+                item.photos.map((photo) => (
+                  <label key={photo.id} className="listing-photo-option">
+                    <input
+                      type="checkbox"
+                      checked={listing.photoIds.includes(photo.id)}
+                      onChange={(e) =>
+                        change({
+                          photoIds: e.target.checked
+                            ? [...listing.photoIds, photo.id]
+                            : listing.photoIds.filter((id) => id !== photo.id),
+                        })
+                      }
+                    />
+                    <img src={photo.url} alt="" />
+                    <span>{photo.name}</span>
+                  </label>
+                ))
+              )}
+            </fieldset>
+            <div className="drawer-actions">
+              <button className="button primary" disabled={busy}>
+                <Icon name="check" />
+                Save listing
+              </button>
+              {listing.id && !dirty && listing.photoIds.length > 0 && (
+                <a className="button secondary" href={`/api/items/${item.id}/listing.zip`} download>
+                  <Icon name="download" />
+                  Download listing packet
+                </a>
+              )}
+            </div>
+            <p className="hint">
+              The packet includes listing text and selected photos re-encoded without camera
+              metadata. Private item notes and cost stay out of it.
+            </p>
+          </form>
+        )}
+      </fieldset>
     </section>
   );
 }
 
-function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
+function SalesPanel({
+  item,
+  onSaved,
+  onDirtyChange,
+  disabled,
+  onBusyChange,
+}: {
+  item: Item;
+  disabled: boolean;
+  onBusyChange: (busy: boolean) => void;
+  onSaved: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [sales, setSales] = useState<Sale[]>([]);
   const [quantity, setQuantity] = useState(1);
   const [gross, setGross] = useState("");
@@ -533,9 +477,35 @@ function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
     return () => controller.abort();
   }, [item.id]);
 
+  const [reversing, setReversing] = useState(""),
+    [reason, setReason] = useState("");
+  const dirty =
+    quantity !== 1 || !!(gross || fees || shipping || basis || channel || notes || reversing);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  async function reverse(sale: Sale) {
+    setBusy(true);
+    onBusyChange(true);
+    setError("");
+    try {
+      await api(`/api/items/${item.id}/sales/${sale.id}/reverse`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      setReversing("");
+      setReason("");
+      onDirtyChange(false);
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not reverse sale");
+    } finally {
+      setBusy(false);
+      onBusyChange(false);
+    }
+  }
   async function recordSale(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
+    onBusyChange(true);
     setError("");
     try {
       const grossMinor = parseMoney(gross);
@@ -561,144 +531,221 @@ function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
       setShipping("");
       setBasis("");
       setNotes("");
+      setChannel("");
+      setQuantity(1);
+      onDirtyChange(false);
       onSaved();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not record sale");
     } finally {
       setBusy(false);
+      onBusyChange(false);
     }
   }
 
   return (
     <section className="sales-section">
-      <h3 className="section-title">
-        <Icon name="sale" size={19} />
-        Sales
-      </h3>
-      <p className="hint">
-        {item.remainingQuantity} of {item.quantity} units remaining. Amounts use {item.currency}.
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
+      <fieldset className="panel-controls" disabled={disabled || busy}>
+        <h3 className="section-title">
+          <Icon name="sale" size={19} />
+          Sales
+        </h3>
+        <p className="hint">
+          {item.remainingQuantity} of {item.quantity} units remaining. Amounts use {item.currency}.
         </p>
-      )}
-      {!item.archivedAt &&
-        item.remainingQuantity > 0 &&
-        item.status !== "traded" &&
-        item.status !== "sold" && (
-          <form onSubmit={recordSale}>
-            <div className="form-grid">
-              <Field label="Units sold">
-                <input
-                  type="number"
-                  min={1}
-                  max={item.remainingQuantity}
-                  value={quantity}
-                  onChange={(event) => setQuantity(Number(event.target.value))}
-                  required
-                />
-              </Field>
-              <Field label="Total sale price">
-                <input
-                  inputMode="decimal"
-                  value={gross}
-                  onChange={(event) => setGross(event.target.value)}
-                  placeholder="0.00"
-                  required
-                />
-              </Field>
-              <Field label="Selling fees">
-                <input
-                  inputMode="decimal"
-                  value={fees}
-                  onChange={(event) => setFees(event.target.value)}
-                  placeholder="0.00"
-                />
-              </Field>
-              <Field label="Shipping paid">
-                <input
-                  inputMode="decimal"
-                  value={shipping}
-                  onChange={(event) => setShipping(event.target.value)}
-                  placeholder="0.00"
-                />
-              </Field>
-              <Field label="Cost basis for units sold">
-                <input
-                  inputMode="decimal"
-                  value={basis}
-                  onChange={(event) => setBasis(event.target.value)}
-                  placeholder="Unknown"
-                />
-              </Field>
-              <Field label="Channel">
-                <input
-                  value={channel}
-                  onChange={(event) => setChannel(event.target.value)}
-                  maxLength={100}
-                  placeholder="e.g. local shop"
-                />
-              </Field>
-              <Field label="Private sale notes" wide>
-                <textarea
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  rows={2}
-                  maxLength={10000}
-                />
-              </Field>
-            </div>
-            {item.costMinor != null && (
-              <button
-                type="button"
-                className="text-button"
-                onClick={() =>
-                  setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
-                }
-              >
-                Use proportional item cost (
-                {moneyLabel(Math.round((item.costMinor * quantity) / item.quantity), item.currency)}
-                )
-              </button>
-            )}
-            <p className="hint">
-              Net proceeds subtract fees and shipping. Result also subtracts the cost basis when
-              entered.
-            </p>
-            <div className="drawer-actions">
-              <button className="button primary" disabled={busy}>
-                <Icon name="sale" />
-                Record sale
-              </button>
-            </div>
-          </form>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
         )}
-      {sales.length > 0 && (
-        <div className="sales-history">
-          <h4>Recorded sales</h4>
-          {sales.map((sale) => (
-            <div className="sale-row" key={sale.id}>
-              <div>
-                <strong>
-                  {sale.quantity} sold · {moneyLabel(sale.grossMinor, sale.currency)}
-                </strong>
-                <small>
-                  {new Date(sale.soldAt).toLocaleDateString()} {sale.channel && `· ${sale.channel}`}
-                </small>
+        {!item.archivedAt &&
+          item.remainingQuantity > 0 &&
+          item.status !== "traded" &&
+          item.status !== "sold" && (
+            <form onSubmit={recordSale}>
+              <div className="form-grid">
+                <Field label="Units sold">
+                  <input
+                    type="number"
+                    min={1}
+                    max={item.remainingQuantity}
+                    value={quantity}
+                    onChange={(event) => setQuantity(Number(event.target.value))}
+                    required
+                  />
+                </Field>
+                <Field label="Total sale price">
+                  <input
+                    inputMode="decimal"
+                    value={gross}
+                    onChange={(event) => setGross(event.target.value)}
+                    placeholder="0.00"
+                    required
+                  />
+                </Field>
+                <Field label="Selling fees">
+                  <input
+                    inputMode="decimal"
+                    value={fees}
+                    onChange={(event) => setFees(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </Field>
+                <Field label="Shipping paid">
+                  <input
+                    inputMode="decimal"
+                    value={shipping}
+                    onChange={(event) => setShipping(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </Field>
+                <Field label="Cost basis for units sold">
+                  <input
+                    inputMode="decimal"
+                    value={basis}
+                    onChange={(event) => setBasis(event.target.value)}
+                    placeholder="Unknown"
+                  />
+                </Field>
+                <Field label="Channel">
+                  <input
+                    value={channel}
+                    onChange={(event) => setChannel(event.target.value)}
+                    maxLength={100}
+                    placeholder="e.g. local shop"
+                  />
+                </Field>
+                <Field label="Private sale notes" wide>
+                  <textarea
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    rows={2}
+                    maxLength={10000}
+                  />
+                </Field>
               </div>
-              <div>
-                <span>Net {moneyLabel(sale.netMinor, sale.currency)}</span>
-                <small>Result {moneyLabel(sale.resultMinor, sale.currency)}</small>
+              {item.costMinor != null && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() =>
+                    setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
+                  }
+                >
+                  Use proportional item cost (
+                  {moneyLabel(
+                    Math.round((item.costMinor * quantity) / item.quantity),
+                    item.currency,
+                  )}
+                  )
+                </button>
+              )}
+              <p className="hint">
+                Net proceeds subtract fees and shipping. Result also subtracts the cost basis when
+                entered.
+              </p>
+              <div className="drawer-actions">
+                <button className="button primary" disabled={busy}>
+                  <Icon name="sale" />
+                  Record sale
+                </button>
               </div>
-              {sale.notes && <p>{sale.notes}</p>}
-            </div>
-          ))}
-        </div>
-      )}
+            </form>
+          )}
+        {sales.length > 0 && (
+          <div className="sales-history">
+            <h4>Recorded sales</h4>
+            {sales.map((sale) => (
+              <div className="sale-row" key={sale.id}>
+                <div>
+                  <strong>
+                    {sale.quantity} sold · {moneyLabel(sale.grossMinor, sale.currency)}
+                  </strong>
+                  <small>
+                    {new Date(sale.soldAt).toLocaleDateString()}{" "}
+                    {sale.channel && `· ${sale.channel}`}
+                  </small>
+                </div>
+                <div>
+                  <span>Net {moneyLabel(sale.netMinor, sale.currency)}</span>
+                  <small>Result {moneyLabel(sale.resultMinor, sale.currency)}</small>
+                </div>
+                {sale.notes && <p>{sale.notes}</p>}
+                {sale.reversedAt ? (
+                  <p className="notice">
+                    Reversed {new Date(sale.reversedAt).toLocaleDateString()}: {sale.reversalReason}
+                    . Original amounts retained for reference.
+                  </p>
+                ) : (
+                  !item.archivedAt &&
+                  item.status !== "traded" && (
+                    <div className="sale-reversal">
+                      {reversing !== sale.id ? (
+                        <button
+                          className="button quiet"
+                          disabled={busy || dirty}
+                          onClick={() => {
+                            setReversing(sale.id);
+                            setReason("");
+                          }}
+                        >
+                          Reverse sale
+                        </button>
+                      ) : (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void reverse(sale);
+                          }}
+                        >
+                          <Field label="Reason for reversal">
+                            <textarea
+                              value={reason}
+                              onChange={(event) => setReason(event.target.value)}
+                              required
+                              maxLength={1000}
+                            />
+                          </Field>
+                          <p className="hint">
+                            Restore {sale.quantity} units to stock and keep the original sale. Ended
+                            listings stay ended.
+                          </p>
+                          <button className="button danger" disabled={busy || !reason.trim()}>
+                            Confirm reversal
+                          </button>
+                          <button
+                            type="button"
+                            className="button quiet"
+                            onClick={() => {
+                              setReversing("");
+                              setReason("");
+                            }}
+                          >
+                            Keep sale
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </fieldset>
     </section>
   );
 }
+
+const sortOptions = [
+  ["newest", "Newest added"],
+  ["oldest", "Oldest added"],
+  ["title", "Title A–Z"],
+  ["set", "Set / card number"],
+  ["price_asc", "Asking price: low to high"],
+  ["price_desc", "Asking price: high to low"],
+  ["location", "Location A–Z"],
+];
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -719,6 +766,8 @@ function App() {
     collection: "",
     listing: "",
     archived: "false",
+    location: "",
+    sort: "newest",
   });
   const [inventoryOffset, setInventoryOffset] = useState(0);
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
@@ -729,6 +778,16 @@ function App() {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
+  const [draftBase, setDraftBase] = useState(() => JSON.stringify(emptyDraft()));
+  const [listingDirty, setListingDirty] = useState(false),
+    [salesDirty, setSalesDirty] = useState(false);
+  const [organizationDirty, setOrganizationDirty] = useState(false);
+  const [formRevision, setFormRevision] = useState(0);
+  const [recoveredDraft, setRecoveredDraft] = useState<RecoveredDraft | null>(null);
+  const [allLocations, setAllLocations] = useState<Location[]>([]);
+  const [selectedIDs, setSelectedIDs] = useState<string[]>([]);
+  const [collectionSort, setCollectionSort] = useState("newest"),
+    [collectionLocation, setCollectionLocation] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -751,6 +810,52 @@ function App() {
 
   const active = collections.find((c) => c.id === activeId) ?? null;
   const selectedId = selected?.id;
+  const owner = account?.userId ?? "";
+  const itemDirty = Boolean(editor) && JSON.stringify(draft) !== draftBase;
+  const auxiliaryDirty =
+    organizationDirty ||
+    (showCollectionForm && !!(newCollectionName || newCollectionDescription)) ||
+    (showLocationForm && !!newLocationName) ||
+    (view === "account" &&
+      !!(accountPassword || nextPassword || (account && nextUsername !== account.username)));
+  const guard = useUnsavedGuard(itemDirty || listingDirty || salesDirty || auxiliaryDirty, () => {
+    if (owner) clearRecovery(owner, selected?.id ?? "");
+    setRecoveredDraft(null);
+    setListingDirty(false);
+    setSalesDirty(false);
+    setOrganizationDirty(false);
+    setNewCollectionName("");
+    setNewCollectionDescription("");
+    setNewLocationName("");
+    setAccountPassword("");
+    setNextPassword("");
+    setNextUsername(account?.username ?? "");
+    setFormRevision((old) => old + 1);
+  });
+  useEffect(() => {
+    if (!owner || !editor) return;
+    if (!itemDirty) {
+      try {
+        sessionStorage.removeItem(recoveryKey(owner));
+      } catch {
+        /* optional storage */
+      }
+      return;
+    }
+    const collectionId = selected?.collectionId ?? activeId;
+    if (!collectionId) return;
+    const value: RecoveredDraft = {
+      collectionId,
+      itemId: editor === "edit" ? (selected?.id ?? "") : "",
+      mode: editor,
+      draft,
+    };
+    try {
+      sessionStorage.setItem(recoveryKey(owner), JSON.stringify(value));
+    } catch {
+      /* Browser storage may be disabled. */
+    }
+  }, [owner, editor, itemDirty, draft, activeId, selected]);
 
   useEffect(() => {
     api<Session>("/api/session")
@@ -762,16 +867,22 @@ function App() {
     api<Collection[]>("/api/collections")
       .then(setCollections)
       .catch((e) => setError(e.message));
+    api<Location[]>("/api/locations")
+      .then(setAllLocations)
+      .catch((e) => setError(e.message));
     api<Account>("/api/account")
       .then((value) => {
         setAccount(value);
         setNextUsername(value.username);
+        setRecoveredDraft(readDraft(value.userId));
       })
       .catch((e) => setError(e.message));
   }, [session?.authenticated]);
   useEffect(() => {
     document.documentElement.dataset.theme = account?.theme ?? "auto";
   }, [account?.theme]);
+  const closeDrawerRef = useRef(closeDrawer);
+  closeDrawerRef.current = closeDrawer;
   useEffect(() => {
     const dialog = drawer.current;
     if (!drawerOpen || !dialog) return;
@@ -784,11 +895,11 @@ function App() {
         event.clientY < bounds.top ||
         event.clientY > bounds.bottom
       )
-        closeDrawer();
+        closeDrawerRef.current();
     }
     dialog.addEventListener("click", closeOnBackdrop);
     dialog.showModal();
-    if (editor) dialog.querySelector<HTMLInputElement>("input")?.focus();
+    if (editor) dialog.querySelector<HTMLInputElement>('input[name="item-title"]')?.focus();
     return () => {
       dialog.removeEventListener("click", closeOnBackdrop);
       dialog.close();
@@ -809,7 +920,7 @@ function App() {
       () => {
         Promise.all([
           api<InventoryPage>(
-            `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, limit: "50", offset: String(collectionOffset) })}`,
+            `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
             {
               signal: controller.signal,
             },
@@ -837,7 +948,15 @@ function App() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [activeId, query, collectionOffset, view, session?.authenticated]);
+  }, [
+    activeId,
+    query,
+    collectionSort,
+    collectionLocation,
+    collectionOffset,
+    view,
+    session?.authenticated,
+  ]);
   useEffect(() => {
     if (view !== "inventory" || !session?.authenticated) return;
     const controller = new AbortController();
@@ -877,6 +996,7 @@ function App() {
   }, [view, session?.authenticated, inventoryFilters, inventoryOffset]);
 
   async function act(task: () => Promise<void>) {
+    if (busy) return;
     setError("");
     setNotice("");
     setBusy(true);
@@ -889,7 +1009,12 @@ function App() {
     }
   }
   async function refreshCollections() {
-    setCollections(await api<Collection[]>("/api/collections"));
+    const [updatedCollections, updatedLocations] = await Promise.all([
+      api<Collection[]>("/api/collections"),
+      api<Location[]>("/api/locations"),
+    ]);
+    setCollections(updatedCollections);
+    setAllLocations(updatedLocations);
   }
   async function refreshItems(id = activeId) {
     if (view === "inventory") {
@@ -905,7 +1030,7 @@ function App() {
     const request = collectionRequest.current;
     const [found, places] = await Promise.all([
       api<InventoryPage>(
-        `/api/inventory?${new URLSearchParams({ collection: id, q: query, limit: "50", offset: String(collectionOffset) })}`,
+        `/api/inventory?${new URLSearchParams({ collection: id, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
       ),
       api<Location[]>(`/api/collections/${id}/locations`),
     ]);
@@ -924,6 +1049,15 @@ function App() {
     await refreshCollections();
   }
   function navigate(next: View, id: string | null = null) {
+    guard.request(() => navigateNow(next, id));
+  }
+  function navigateNow(next: View, id: string | null = null) {
+    setOrganizationDirty(false);
+    setListingDirty(false);
+    setSalesDirty(false);
+    setSelectedIDs([]);
+    setCollectionLocation("");
+    setCollectionSort("newest");
     setConfirmArchive(false);
     selectedRequest.current++;
     collectionRequest.current++;
@@ -949,12 +1083,23 @@ function App() {
     }
   }
   function updateInventoryFilter(key: keyof typeof inventoryFilters, value: string) {
-    setInventoryFilters((old) => ({ ...old, [key]: value }));
+    setSelectedIDs([]);
+    setInventoryFilters((old) => ({
+      ...old,
+      [key]: value,
+      ...(key === "collection" ? { location: "" } : {}),
+    }));
     setInventoryOffset(0);
     setInventoryLoading(true);
     setInventoryPage(null);
   }
+  function openGuardedItem(id: string) {
+    if (busy) return;
+    guard.request(() => void openItem(id));
+  }
   async function openItem(id: string) {
+    setListingDirty(false);
+    setSalesDirty(false);
     setConfirmArchive(false);
     const request = ++selectedRequest.current;
     setSelected(null);
@@ -976,6 +1121,14 @@ function App() {
     }
   }
   function closeDrawer() {
+    if (busy) return;
+    guard.request(closeDrawerNow);
+  }
+  function closeDrawerNow() {
+    if (owner) clearRecovery(owner, selected?.id ?? "");
+    setListingDirty(false);
+    setSalesDirty(false);
+    setRecoveredDraft(null);
     setConfirmArchive(false);
     selectedRequest.current++;
     drawer.current?.close();
@@ -999,7 +1152,12 @@ function App() {
       setSession({ configured: true, authenticated: true, username: authName });
     });
   }
-  async function signOut() {
+  function signOut() {
+    guard.request(() => void signOutNow());
+  }
+  async function signOutNow() {
+    if (owner) clearRecovery(owner);
+    setRecoveredDraft(null);
     await act(async () => {
       await api("/api/logout", { method: "POST" });
       selectedRequest.current++;
@@ -1025,7 +1183,7 @@ function App() {
       setNewCollectionName("");
       setNewCollectionDescription("");
       setShowCollectionForm(false);
-      navigate("collection", collection.id);
+      navigateNow("collection", collection.id);
     });
   }
   async function createLocation() {
@@ -1044,7 +1202,9 @@ function App() {
   }
   async function saveItem(event: FormEvent) {
     event.preventDefault();
-    const targetCollection = activeId ?? selected?.collectionId;
+    const another =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "another";
+    const targetCollection = selected?.collectionId ?? activeId;
     if (!targetCollection) return;
     await act(async () => {
       const { askingPriceText, costText, ...fields } = draft;
@@ -1066,9 +1226,25 @@ function App() {
           method: "POST",
           body: JSON.stringify(cleaned),
         });
-        await openItem(created.id);
+        if (!another) await openItem(created.id);
       }
-      setEditor(null);
+      if (owner)
+        try {
+          sessionStorage.removeItem(recoveryKey(owner));
+        } catch {
+          /* optional storage */
+        }
+      setRecoveredDraft(null);
+      if (another) {
+        const value = nextDraft(draft);
+        setSelected(null);
+        setDraft(value);
+        setDraftBase(JSON.stringify(value));
+        setEditor("new");
+        requestAnimationFrame(() =>
+          drawer.current?.querySelector<HTMLInputElement>('input[name="item-title"]')?.focus(),
+        );
+      } else setEditor(null);
       await refreshItems(targetCollection);
     });
   }
@@ -1085,21 +1261,23 @@ function App() {
       "identifier",
     ])
       delete details[key];
-    setDraft({
+    const value = {
       ...emptyDraft(),
       title: selected.title,
       familyId: selected.familyId,
       kind: selected.kind,
       details,
       currency: selected.currency,
-    });
+    };
+    setDraft(value);
+    setDraftBase(JSON.stringify(value));
     setEditor("new");
   }
   async function archiveItem() {
     if (!selected) return;
     await act(async () => {
       await api(`/api/items/${selected.id}`, { method: "DELETE" });
-      closeDrawer();
+      closeDrawerNow();
       await refreshItems();
     });
   }
@@ -1122,12 +1300,13 @@ function App() {
     const file = input.files?.[0];
     if (!file) return;
     const itemId = selected.id;
+    const request = selectedRequest.current;
     await act(async () => {
       const body = new FormData();
       body.append("photo", file);
       await api(`/api/items/${itemId}/photos`, { method: "POST", body });
       input.value = "";
-      await openItem(itemId);
+      if (selectedRequest.current === request) await openItem(itemId);
       await refreshItems();
     });
   }
@@ -1158,6 +1337,32 @@ function App() {
       setNextPassword("");
       setNotice("Account updated.");
     });
+  }
+  async function resumeDraft() {
+    if (!recoveredDraft) return;
+    const saved = recoveredDraft;
+    if (!collections.some((collection) => collection.id === saved.collectionId)) {
+      setError("The draft collection is no longer available.");
+      return;
+    }
+    navigateNow("collection", saved.collectionId);
+    const request = ++selectedRequest.current;
+    try {
+      if (saved.mode === "edit") {
+        const item = await api<Item>(`/api/items/${saved.itemId}`);
+        if (request !== selectedRequest.current) return;
+        if (item.archivedAt || item.collectionId !== saved.collectionId)
+          throw new Error("Restore the archived item before recovering this draft.");
+        setSelected(item);
+      }
+      setDraft(saved.draft);
+      setDraftBase(JSON.stringify(emptyDraft()));
+      setEditor(saved.mode);
+      setRecoveredDraft(null);
+    } catch (failure) {
+      if (request === selectedRequest.current)
+        setError(failure instanceof Error ? failure.message : "Could not recover draft");
+    }
   }
   async function importArchive(event: FormEvent) {
     event.preventDefault();
@@ -1292,6 +1497,13 @@ function App() {
             ))}
           </div>
           <button
+            className={`nav-link nav-inventory${view === "transfer" ? " current" : ""}`}
+            onClick={() => navigate("transfer")}
+          >
+            <Icon name="upload" />
+            <span>Import & export</span>
+          </button>
+          <button
             className={`nav-link nav-account${view === "account" ? " current" : ""}`}
             onClick={() => navigate("account")}
             aria-label="Account & preferences"
@@ -1329,6 +1541,29 @@ function App() {
               <Icon name="close" size={16} />
             </button>
           </output>
+        )}
+        {recoveredDraft && !editor && (
+          <div className="banner notice">
+            <span>An interrupted item draft is available.</span>
+            <button
+              className="button secondary"
+              onClick={() => guard.request(() => void resumeDraft())}
+            >
+              Resume draft
+            </button>
+            <button
+              className="button quiet"
+              onClick={() => {
+                if (owner) clearRecovery(owner);
+                setRecoveredDraft(null);
+              }}
+            >
+              Discard saved draft
+            </button>
+          </div>
+        )}
+        {view === "transfer" && (
+          <TransferPanel collections={collections} onImported={refreshCollections} />
         )}
         {view === "overview" && (
           <div className="page" data-view="overview">
@@ -1374,7 +1609,7 @@ function App() {
                   <button
                     type="button"
                     className="button quiet"
-                    onClick={() => setShowCollectionForm(false)}
+                    onClick={() => guard.request(() => setShowCollectionForm(false))}
                   >
                     Cancel
                   </button>
@@ -1453,6 +1688,43 @@ function App() {
                     ))}
                   </select>
                 </Field>
+                <Field label="Storage location">
+                  <select
+                    value={inventoryFilters.location}
+                    onChange={(e) => updateInventoryFilter("location", e.target.value)}
+                  >
+                    <option value="">All locations</option>
+                    <option value="none">No location</option>
+                    {allLocations
+                      .filter(
+                        (location) =>
+                          !inventoryFilters.collection ||
+                          location.collectionId === inventoryFilters.collection,
+                      )
+                      .map((location) => (
+                        <option key={location.id} value={location.id}>
+                          {
+                            collections.find(
+                              (collection) => collection.id === location.collectionId,
+                            )?.name
+                          }{" "}
+                          / {location.name}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                <Field label="Sort inventory">
+                  <select
+                    value={inventoryFilters.sort}
+                    onChange={(e) => updateInventoryFilter("sort", e.target.value)}
+                  >
+                    {sortOptions.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
                 <Field label="Item status">
                   <select
                     value={inventoryFilters.status}
@@ -1514,6 +1786,52 @@ function App() {
                   : ""}
               </span>
             </div>
+            <div className="inventory-actions">
+              <a
+                className="button quiet"
+                download
+                href={`/api/inventory/export?${new URLSearchParams({ ...inventoryFilters, format: "csv" })}`}
+              >
+                Export filtered CSV
+              </a>
+              <a
+                className="button quiet"
+                download
+                href={`/api/inventory/export?${new URLSearchParams({ ...inventoryFilters, format: "json" })}`}
+              >
+                Export filtered JSON
+              </a>
+              {inventoryFilters.archived === "false" && inventoryPage && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={
+                      inventoryPage.items.length > 0 &&
+                      inventoryPage.items.every((item) => selectedIDs.includes(item.id))
+                    }
+                    onChange={(event) =>
+                      setSelectedIDs((old) =>
+                        event.target.checked
+                          ? [...new Set([...old, ...inventoryPage.items.map((item) => item.id)])]
+                          : old.filter((id) => !inventoryPage.items.some((item) => item.id === id)),
+                      )
+                    }
+                  />{" "}
+                  Select this page
+                </label>
+              )}
+            </div>
+            {selectedIDs.length > 0 && (
+              <BulkTools
+                ids={selectedIDs}
+                collections={collections}
+                locations={allLocations}
+                onSaved={async () => {
+                  setSelectedIDs([]);
+                  await refreshItems();
+                }}
+              />
+            )}
             {inventoryLoading ? (
               <output className="empty panel">Loading inventory…</output>
             ) : !inventoryPage || inventoryPage.items.length === 0 ? (
@@ -1538,60 +1856,78 @@ function App() {
                   <span>Listing</span>
                 </div>
                 {inventoryPage.items.map((item) => (
-                  <button
-                    className="inventory-row"
-                    data-kind={item.kind}
-                    key={item.id}
-                    onClick={() => void openItem(item.id)}
-                  >
-                    <span className="inventory-item">
-                      <span className="inventory-thumb">
-                        {item.photos[0] ? (
-                          <img src={item.photos[0].url} alt="" />
-                        ) : (
-                          <Icon name={itemIcon(item.kind)} size={22} />
-                        )}
+                  <div key={item.id} className="inventory-select-row">
+                    {!item.archivedAt && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.title}`}
+                        checked={selectedIDs.includes(item.id)}
+                        onChange={(event) =>
+                          setSelectedIDs((old) =>
+                            event.target.checked
+                              ? [...old, item.id]
+                              : old.filter((id) => id !== item.id),
+                          )
+                        }
+                      />
+                    )}
+                    <button
+                      className="inventory-row"
+                      data-kind={item.kind}
+                      key={item.id}
+                      onClick={() => openGuardedItem(item.id)}
+                    >
+                      <span className="inventory-item">
+                        <span className="inventory-thumb">
+                          {item.photos[0] ? (
+                            <img src={item.photos[0].url} alt="" />
+                          ) : (
+                            <Icon name={itemIcon(item.kind)} size={22} />
+                          )}
+                        </span>
+                        <span>
+                          <strong>
+                            {item.title}{" "}
+                            {item.archivedAt && <span className="archived-label">Archived</span>}
+                          </strong>
+                          <small>
+                            {[item.kind, variantLabel(item), item.condition]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                        </span>
                       </span>
                       <span>
-                        <strong>
-                          {item.title}{" "}
-                          {item.archivedAt && <span className="archived-label">Archived</span>}
-                        </strong>
-                        <small>
-                          {[item.kind, variantLabel(item), item.condition]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
+                        <small className="inventory-mobile-label">SKU</small>
+                        {item.sku || "—"}
                       </span>
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">SKU</small>
-                      {item.sku || "—"}
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">Collection</small>
-                      {collections.find((collection) => collection.id === item.collectionId)
-                        ?.name ?? "Collection"}
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">Quantity</small>
-                      {item.remainingQuantity} / {item.quantity}
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">Asking</small>
-                      {moneyLabel(item.askingPriceMinor, item.currency)}
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">Item status</small>
-                      <b className={`status status-${item.status}`}>{item.status}</b>
-                    </span>
-                    <span>
-                      <small className="inventory-mobile-label">Listing</small>
-                      <b className={`status listing-status status-${item.listingState || "none"}`}>
-                        {item.listingState || "none"}
-                      </b>
-                    </span>
-                  </button>
+                      <span>
+                        <small className="inventory-mobile-label">Collection</small>
+                        {collections.find((collection) => collection.id === item.collectionId)
+                          ?.name ?? "Collection"}
+                      </span>
+                      <span>
+                        <small className="inventory-mobile-label">Quantity</small>
+                        {item.remainingQuantity} / {item.quantity}
+                      </span>
+                      <span>
+                        <small className="inventory-mobile-label">Asking</small>
+                        {moneyLabel(item.askingPriceMinor, item.currency)}
+                      </span>
+                      <span>
+                        <small className="inventory-mobile-label">Item status</small>
+                        <b className={`status status-${item.status}`}>{item.status}</b>
+                      </span>
+                      <span>
+                        <small className="inventory-mobile-label">Listing</small>
+                        <b
+                          className={`status listing-status status-${item.listingState || "none"}`}
+                        >
+                          {item.listingState || "none"}
+                        </b>
+                      </span>
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -1619,7 +1955,9 @@ function App() {
               <button
                 className="button primary"
                 onClick={() => {
-                  setDraft(emptyDraft());
+                  const value = emptyDraft();
+                  setDraft(value);
+                  setDraftBase(JSON.stringify(value));
                   setSelected(null);
                   setEditor("new");
                 }}
@@ -1628,6 +1966,20 @@ function App() {
                 Add item
               </button>
             </div>
+            {active && (
+              <OrganizationPanel
+                key={`${active.id}:${formRevision}`}
+                onDirtyChange={setOrganizationDirty}
+                request={guard.request}
+                collection={active}
+                locations={locations}
+                onSaved={async () => {
+                  await refreshCollections();
+                  setLocations(await api<Location[]>(`/api/collections/${active.id}/locations`));
+                  await refreshItems();
+                }}
+              />
+            )}
             <div className="toolbar">
               <label className="search">
                 <span className="sr-only">Search items</span>
@@ -1646,6 +1998,38 @@ function App() {
                   }}
                 />
               </label>
+              <Field label="Location">
+                <select
+                  value={collectionLocation}
+                  onChange={(event) => {
+                    setCollectionLocation(event.target.value);
+                    setCollectionOffset(0);
+                  }}
+                >
+                  <option value="">All locations</option>
+                  <option value="none">No location</option>
+                  {locations.map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Sort items">
+                <select
+                  value={collectionSort}
+                  onChange={(event) => {
+                    setCollectionSort(event.target.value);
+                    setCollectionOffset(0);
+                  }}
+                >
+                  {sortOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <span className="toolbar-count">
                 {loading
                   ? "Loading…"
@@ -1667,7 +2051,7 @@ function App() {
                     className="item-card"
                     data-kind={item.kind}
                     key={item.id}
-                    onClick={() => void openItem(item.id)}
+                    onClick={() => openGuardedItem(item.id)}
                   >
                     <div className="item-image">
                       {item.photos[0] ? (
@@ -1831,7 +2215,10 @@ function App() {
         <>
           <dialog
             ref={drawer}
-            onCancel={closeDrawer}
+            onCancel={(event) => {
+              event.preventDefault();
+              closeDrawer();
+            }}
             className="drawer"
             data-kind={selected?.kind ?? draft.kind}
             aria-modal="true"
@@ -1850,7 +2237,12 @@ function App() {
                       : selected?.title}
                 </h2>
               </div>
-              <button className="icon-button" onClick={closeDrawer} aria-label="Close">
+              <button
+                className="icon-button"
+                onClick={closeDrawer}
+                disabled={busy}
+                aria-label="Close"
+              >
                 <Icon name="close" size={19} />
               </button>
             </div>
@@ -1861,201 +2253,226 @@ function App() {
             )}
             {editor ? (
               <form onSubmit={saveItem} className="drawer-body">
-                <div className="form-grid">
-                  <Field label="Title" wide>
-                    <input
-                      value={draft.title}
-                      onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                      required
-                      maxLength={160}
+                <fieldset className="panel-controls" disabled={busy}>
+                  {(selected?.collectionId ?? activeId) && (
+                    <TemplateControls
+                      collectionId={(selected?.collectionId ?? activeId)!}
+                      draft={draft}
+                      onApply={(value) => guard.request(() => setDraft(value))}
                     />
-                  </Field>
-                  <Field label="Type">
-                    <select
-                      value={draft.kind}
-                      onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
-                    >
-                      {kinds.map((kind) => (
-                        <option key={kind}>{kind}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Quantity">
-                    <input
-                      type="number"
-                      min={1}
-                      max={1000000}
-                      value={draft.quantity}
-                      onChange={(e) => setDraft({ ...draft, quantity: Number(e.target.value) })}
-                      required
-                    />
-                  </Field>
-                  <Field label="Condition">
-                    <input
-                      value={draft.condition}
-                      onChange={(e) => setDraft({ ...draft, condition: e.target.value })}
-                      maxLength={100}
-                      placeholder="e.g. Near Mint, CIB"
-                    />
-                  </Field>
-                  <Field label="Status">
-                    <select
-                      value={draft.status}
-                      onChange={(e) => setDraft({ ...draft, status: e.target.value })}
-                    >
-                      {statuses.map((status) => (
-                        <option key={status} value={status}>
-                          {status[0].toUpperCase() + status.slice(1)}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Location">
-                    <select
-                      value={draft.locationId}
-                      onChange={(e) => setDraft({ ...draft, locationId: e.target.value })}
-                    >
-                      <option value="">No location</option>
-                      {locations.map((location) => (
-                        <option key={location.id} value={location.id}>
-                          {location.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <div className="field location-add">
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setShowLocationForm(!showLocationForm)}
-                    >
-                      <Icon name="plus" size={15} />
-                      Add location
-                    </button>
-                  </div>
-                </div>
-                {showLocationForm && (
-                  <div className="inline-form">
-                    <Field label="Location name">
+                  )}
+                  <div className="form-grid">
+                    <Field label="Title" wide>
                       <input
-                        value={newLocationName}
-                        onChange={(e) => setNewLocationName(e.target.value)}
-                        maxLength={100}
+                        name="item-title"
+                        value={draft.title}
+                        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                        required
+                        maxLength={160}
                       />
                     </Field>
+                    <Field label="Type">
+                      <select
+                        value={draft.kind}
+                        onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
+                      >
+                        {kinds.map((kind) => (
+                          <option key={kind}>{kind}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Quantity">
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        value={draft.quantity}
+                        onChange={(e) => setDraft({ ...draft, quantity: Number(e.target.value) })}
+                        required
+                      />
+                    </Field>
+                    <Field label="Condition">
+                      <input
+                        value={draft.condition}
+                        onChange={(e) => setDraft({ ...draft, condition: e.target.value })}
+                        maxLength={100}
+                        placeholder="e.g. Near Mint, CIB"
+                      />
+                    </Field>
+                    <Field label="Status">
+                      <select
+                        value={draft.status}
+                        onChange={(e) => setDraft({ ...draft, status: e.target.value })}
+                      >
+                        {statuses.map((status) => (
+                          <option key={status} value={status}>
+                            {status[0].toUpperCase() + status.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Location">
+                      <select
+                        value={draft.locationId}
+                        onChange={(e) => setDraft({ ...draft, locationId: e.target.value })}
+                      >
+                        <option value="">No location</option>
+                        {locations.map((location) => (
+                          <option key={location.id} value={location.id}>
+                            {location.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <div className="field location-add">
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setShowLocationForm(!showLocationForm)}
+                      >
+                        <Icon name="plus" size={15} />
+                        Add location
+                      </button>
+                    </div>
+                  </div>
+                  {showLocationForm && (
+                    <div className="inline-form">
+                      <Field label="Location name">
+                        <input
+                          value={newLocationName}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              void createLocation();
+                            }
+                          }}
+                          onChange={(e) => setNewLocationName(e.target.value)}
+                          maxLength={100}
+                        />
+                      </Field>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={() => void createLocation()}
+                        disabled={busy || !newLocationName.trim()}
+                      >
+                        <Icon name="plus" />
+                        Create
+                      </button>
+                    </div>
+                  )}
+                  <h3>Inventory</h3>
+                  <div className="form-grid">
+                    <Field label="SKU">
+                      <input
+                        value={draft.sku}
+                        onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
+                        maxLength={80}
+                        placeholder="Optional stock code"
+                      />
+                    </Field>
+                    <Field label="Currency">
+                      <select
+                        value={draft.currency}
+                        onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
+                      >
+                        {currencies.map((currency) => (
+                          <option key={currency}>{currency}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Asking price">
+                      <input
+                        inputMode="decimal"
+                        value={draft.askingPriceText}
+                        onChange={(e) => setDraft({ ...draft, askingPriceText: e.target.value })}
+                        placeholder="0.00"
+                      />
+                    </Field>
+                    <Field label="Acquisition cost">
+                      <input
+                        inputMode="decimal"
+                        value={draft.costText}
+                        onChange={(e) => setDraft({ ...draft, costText: e.target.value })}
+                        placeholder="0.00"
+                      />
+                    </Field>
+                  </div>
+                  <h3>Collectible details</h3>
+                  <div className="form-grid">
+                    {[...(detailFields[draft.kind] ?? detailFields.Other), ...commonFields]
+                      .filter(
+                        ([key], index, all) =>
+                          all.findIndex(([candidate]) => candidate === key) === index,
+                      )
+                      .map(([key, label]) => (
+                        <Field key={key} label={label}>
+                          <input
+                            value={draft.details[key] ?? ""}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                details: { ...draft.details, [key]: e.target.value },
+                              })
+                            }
+                            maxLength={200}
+                          />
+                        </Field>
+                      ))}
+                    {Object.keys(draft.details)
+                      .filter(
+                        (key) =>
+                          ![
+                            ...(detailFields[draft.kind] ?? detailFields.Other),
+                            ...commonFields,
+                          ].some(([known]) => known === key),
+                      )
+                      .map((key) => (
+                        <Field key={key} label={key}>
+                          <input
+                            value={draft.details[key]}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                details: { ...draft.details, [key]: e.target.value },
+                              })
+                            }
+                            maxLength={200}
+                          />
+                        </Field>
+                      ))}
+                  </div>
+                  <Field label="Notes" wide>
+                    <textarea
+                      value={draft.notes}
+                      onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                      rows={4}
+                      maxLength={10000}
+                    />
+                  </Field>
+                  <div className="drawer-actions">
+                    <button className="button primary" disabled={busy}>
+                      <Icon name={editor === "new" ? "plus" : "check"} />
+                      {editor === "new" ? "Add item" : "Save changes"}
+                    </button>
+                    {editor === "new" && (
+                      <button className="button secondary" value="another" disabled={busy}>
+                        Save and add another
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="button secondary"
-                      onClick={() => void createLocation()}
-                      disabled={busy || !newLocationName.trim()}
+                      className="button quiet"
+                      onClick={() =>
+                        guard.request(() =>
+                          editor === "edit" ? setEditor(null) : closeDrawerNow(),
+                        )
+                      }
                     >
-                      <Icon name="plus" />
-                      Create
+                      Cancel
                     </button>
                   </div>
-                )}
-                <h3>Inventory</h3>
-                <div className="form-grid">
-                  <Field label="SKU">
-                    <input
-                      value={draft.sku}
-                      onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
-                      maxLength={80}
-                      placeholder="Optional stock code"
-                    />
-                  </Field>
-                  <Field label="Currency">
-                    <select
-                      value={draft.currency}
-                      onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
-                    >
-                      {currencies.map((currency) => (
-                        <option key={currency}>{currency}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Asking price">
-                    <input
-                      inputMode="decimal"
-                      value={draft.askingPriceText}
-                      onChange={(e) => setDraft({ ...draft, askingPriceText: e.target.value })}
-                      placeholder="0.00"
-                    />
-                  </Field>
-                  <Field label="Acquisition cost">
-                    <input
-                      inputMode="decimal"
-                      value={draft.costText}
-                      onChange={(e) => setDraft({ ...draft, costText: e.target.value })}
-                      placeholder="0.00"
-                    />
-                  </Field>
-                </div>
-                <h3>Collectible details</h3>
-                <div className="form-grid">
-                  {[...(detailFields[draft.kind] ?? detailFields.Other), ...commonFields]
-                    .filter(
-                      ([key], index, all) =>
-                        all.findIndex(([candidate]) => candidate === key) === index,
-                    )
-                    .map(([key, label]) => (
-                      <Field key={key} label={label}>
-                        <input
-                          value={draft.details[key] ?? ""}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              details: { ...draft.details, [key]: e.target.value },
-                            })
-                          }
-                          maxLength={200}
-                        />
-                      </Field>
-                    ))}
-                  {Object.keys(draft.details)
-                    .filter(
-                      (key) =>
-                        ![
-                          ...(detailFields[draft.kind] ?? detailFields.Other),
-                          ...commonFields,
-                        ].some(([known]) => known === key),
-                    )
-                    .map((key) => (
-                      <Field key={key} label={key}>
-                        <input
-                          value={draft.details[key]}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              details: { ...draft.details, [key]: e.target.value },
-                            })
-                          }
-                          maxLength={200}
-                        />
-                      </Field>
-                    ))}
-                </div>
-                <Field label="Notes" wide>
-                  <textarea
-                    value={draft.notes}
-                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                    rows={4}
-                    maxLength={10000}
-                  />
-                </Field>
-                <div className="drawer-actions">
-                  <button className="button primary" disabled={busy}>
-                    <Icon name={editor === "new" ? "plus" : "check"} />
-                    {editor === "new" ? "Add item" : "Save changes"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button quiet"
-                    onClick={() => (editor === "edit" ? setEditor(null) : closeDrawer())}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                </fieldset>
               </form>
             ) : (
               selected && (
@@ -2139,8 +2556,8 @@ function App() {
                       </h3>
                       <button
                         className="text-button"
-                        onClick={addRelatedCopy}
-                        disabled={Boolean(selected.archivedAt)}
+                        onClick={() => guard.request(addRelatedCopy)}
+                        disabled={busy || Boolean(selected.archivedAt)}
                       >
                         <Icon name="copy" size={16} />
                         Add copy or variant
@@ -2156,7 +2573,7 @@ function App() {
                         <button
                           className="related-row"
                           key={copy.id}
-                          onClick={() => void openItem(copy.id)}
+                          onClick={() => openGuardedItem(copy.id)}
                         >
                           <span className="inventory-thumb">
                             {copy.photos[0] ? (
@@ -2202,25 +2619,26 @@ function App() {
                       )}
                     </div>
                     {selected.photos.length > 0 && (
-                      <div className="photo-list">
-                        {selected.photos.map((photo) => (
-                          <div className="photo-row" key={photo.id}>
-                            <img src={photo.url} alt="" />
-                            <span title={photo.name}>{photo.name}</span>
-                            <a href={`${photo.url}?download=1`} download={photo.name}>
-                              <Icon name="download" size={14} />
-                              Download
-                            </a>
-                          </div>
-                        ))}
-                      </div>
+                      <PhotoManager
+                        item={selected}
+                        onBusyChange={setBusy}
+                        unsaved={listingDirty || salesDirty}
+                        disabled={busy || listingDirty || salesDirty}
+                        onChanged={async () => {
+                          await openItem(selected.id);
+                          await refreshItems();
+                        }}
+                      />
                     )}
                     {!selected.archivedAt && (
                       <form onSubmit={uploadPhoto} className="photo-upload">
                         <Field label="Add photo (JPEG or PNG, up to 10 MB)">
                           <input name="photo" type="file" accept="image/jpeg,image/png" required />
                         </Field>
-                        <button className="button secondary" disabled={busy}>
+                        <button
+                          className="button secondary"
+                          disabled={busy || listingDirty || salesDirty}
+                        >
                           <Icon name="upload" />
                           Upload photo
                         </button>
@@ -2230,6 +2648,11 @@ function App() {
                   {!selected.archivedAt && (
                     <>
                       <ListingPanel
+                        disabled={salesDirty || busy}
+                        onBusyChange={setBusy}
+                        key={formRevision}
+                        recoveryOwner={owner}
+                        onDirtyChange={setListingDirty}
                         item={selected}
                         onSaved={(state, price, currency) => {
                           setSelected((old) =>
@@ -2253,31 +2676,36 @@ function App() {
                       <div className="drawer-actions">
                         <button
                           className="button primary"
-                          onClick={() => {
-                            setDraft({
-                              title: selected.title,
-                              familyId: selected.familyId,
-                              kind: selected.kind,
-                              condition: selected.condition,
-                              status: selected.status,
-                              locationId: selected.locationId,
-                              notes: selected.notes,
-                              quantity: selected.quantity,
-                              details: selected.details ?? {},
-                              sku: selected.sku,
-                              askingPriceText: moneyText(selected.askingPriceMinor),
-                              costText: moneyText(selected.costMinor),
-                              currency: selected.currency,
-                            });
-                            setEditor("edit");
-                          }}
+                          disabled={busy}
+                          onClick={() =>
+                            guard.request(() => {
+                              const value: ItemDraft = {
+                                title: selected.title,
+                                familyId: selected.familyId,
+                                kind: selected.kind,
+                                condition: selected.condition,
+                                status: selected.status,
+                                locationId: selected.locationId,
+                                notes: selected.notes,
+                                quantity: selected.quantity,
+                                details: selected.details ?? {},
+                                sku: selected.sku,
+                                askingPriceText: moneyText(selected.askingPriceMinor),
+                                costText: moneyText(selected.costMinor),
+                                currency: selected.currency,
+                              };
+                              setDraft(value);
+                              setDraftBase(JSON.stringify(value));
+                              setEditor("edit");
+                            })
+                          }
                         >
                           <Icon name="edit" />
                           Edit item
                         </button>
                         <button
                           className="button danger"
-                          onClick={() => setConfirmArchive(true)}
+                          onClick={() => guard.request(() => setConfirmArchive(true))}
                           disabled={busy || confirmArchive}
                         >
                           <Icon name="archive" />
@@ -2291,7 +2719,11 @@ function App() {
                             Inventory & listings.
                           </p>
                           <div className="drawer-actions">
-                            <button className="button danger" onClick={archiveItem} disabled={busy}>
+                            <button
+                              className="button danger"
+                              onClick={() => guard.request(() => void archiveItem())}
+                              disabled={busy}
+                            >
                               Confirm archive
                             </button>
                             <button
@@ -2307,6 +2739,10 @@ function App() {
                     </>
                   )}
                   <SalesPanel
+                    disabled={listingDirty || busy}
+                    onBusyChange={setBusy}
+                    key={formRevision}
+                    onDirtyChange={setSalesDirty}
                     item={selected}
                     onSaved={() => {
                       void openItem(selected.id);
@@ -2320,6 +2756,7 @@ function App() {
           </dialog>
         </>
       )}
+      {guard.prompt}
     </div>
   );
 }

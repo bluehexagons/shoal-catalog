@@ -10,7 +10,7 @@ not a claim that each phase is complete.
 As of 2026-10-13, release packaging, production deployment, and public-release work
 are deferred until the owner has tested the catalogue and used it with a real
 collection. Prioritize comfortable manual entry, reversible archive actions,
-visible activity history, and fixes from that trial. The release and deployment
+visible activity history, and fixes from that trial. Photo management, collection/location editing, session draft recovery, entry templates, save-and-add, bulk updates, mapped CSV/JSON interchange, sale reversals, and location/sort browsing are implemented; hands-on validation is the next priority. The release and deployment
 milestones below remain future targets.
 
 ## Phase 0: executable contracts
@@ -42,7 +42,7 @@ data directory, and can create/validate an empty full archive.
 **Exit condition:** a user can catalogue a manual Pokémon item with multiple
 photos, place it in a binder or box, move it, back up the installation, and
 restore it on a clean instance. Full-archive add-copy import is available now;
-repeat detection remains a requirement for later interoperable imports.
+CSV/JSON record imports now provide previews, mappings, duplicate checks, and retry-safe commits. Full-archive imports deliberately add copies.
 Verify that an unassigned user cannot access collection records, media, search,
 or exports; concurrent uploads yield a consistent backup; corrupt archives leave
 active data intact; and an interrupted restore can recover. Repeated imports must
@@ -67,7 +67,7 @@ adapter.
 - Listing drafts, selected listing images, and exportable listing packets
   (one draft per item and metadata-stripped packet are implemented).
 - Acquisition, sale, trade, costs/fees, and realized outcome history (per-item
-  sale history with gross, fees, shipping, and optional cost basis exists;
+  sale history with gross, fees, shipping, optional cost basis, and audited reversals exists;
   acquisition and trade records remain).
 - Print-friendly location/pick lists.
 

@@ -17,6 +17,7 @@ data model deliberately supports any physical collectible.
 | [Architecture](ARCHITECTURE.md) | Runtime shape, storage, security, adapters, and enhancement boundary. |
 | [Data model](DATA_MODEL.md) | Domain entities, invariants, custom fields, and export format. |
 | [Deployment and recovery](DEPLOYMENT.md) | Current runtime settings, backup/restore procedures, and remaining release work. |
+| [Private testing guide](PRIVATE_TESTING.md) | New workflows, migration guidance, validation, and hands-on checks. |
 | [Maintenance audit](AUDIT.md) | Findings addressed, validation coverage, and recommended next steps. |
 | [Roadmap](ROADMAP.md) | Sequenced delivery plan and explicit non-goals. |
 
