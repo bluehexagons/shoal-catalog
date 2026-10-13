@@ -38,7 +38,12 @@ func validCurrency(value string) bool {
 }
 
 func (s *Server) ownedListingItem(r *http.Request) (Item, bool) {
-	item, err := scanItem(s.db.QueryRowContext(r.Context(), itemSelect+` WHERE id=? AND archived_at IS NULL`, r.PathValue("id")))
+	item, ok := s.ownedItemRecord(r)
+	return item, ok && item.ArchivedAt == nil
+}
+
+func (s *Server) ownedItemRecord(r *http.Request) (Item, bool) {
+	item, err := scanItem(s.db.QueryRowContext(r.Context(), itemSelect+` WHERE id=?`, r.PathValue("id")))
 	return item, err == nil && s.owns(r, item.CollectionID)
 }
 

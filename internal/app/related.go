@@ -3,7 +3,7 @@ package app
 import "net/http"
 
 func (s *Server) relatedItems(w http.ResponseWriter, r *http.Request) {
-	item, ok := s.ownedListingItem(r)
+	item, ok := s.ownedItemRecord(r)
 	if !ok {
 		fail(w, 404, "item not found")
 		return

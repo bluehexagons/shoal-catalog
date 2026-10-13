@@ -1102,6 +1102,58 @@ body:has(dialog:modal) {
 .drawer-body > .field {
   margin-top: 1rem;
 }
+.drawer-error {
+  margin: 0.75rem 1.65rem;
+}
+.archived-banner {
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.archive-confirm {
+  padding: 1rem;
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.archived-banner p {
+  margin: 0.5rem 0 1rem;
+}
+.archived-banner .hint {
+  margin-bottom: 0;
+}
+.archived-label {
+  display: inline-block;
+  margin-left: 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.history-section {
+  margin-top: 2rem;
+}
+.history-list {
+  padding: 0;
+  list-style: none;
+}
+.history-list li {
+  padding: 0.9rem 0 0.9rem 1rem;
+  border-left: 2px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.history-list time {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin-top: 0.2rem;
+}
+.history-list p {
+  margin: 0.3rem 0 0;
+  font-size: 0.85rem;
+}
 .drawer-body .drawer-actions {
   margin-top: 1.8rem;
 }

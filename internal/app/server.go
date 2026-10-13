@@ -65,6 +65,7 @@ type Item struct {
 	Cost         *int64            `json:"costMinor"`
 	Currency     string            `json:"currency"`
 	ListingState string            `json:"listingState"`
+	ArchivedAt   *string           `json:"archivedAt"`
 }
 type Photo struct {
 	ID   string `json:"id"`
@@ -148,6 +149,8 @@ func Run() error {
 	mux.HandleFunc("GET /api/items/{id}", s.auth(s.item))
 	mux.HandleFunc("PUT /api/items/{id}", s.auth(s.item))
 	mux.HandleFunc("DELETE /api/items/{id}", s.auth(s.item))
+	mux.HandleFunc("POST /api/items/{id}/restore", s.auth(s.restoreItem))
+	mux.HandleFunc("GET /api/items/{id}/history", s.auth(s.itemHistory))
 	mux.HandleFunc("POST /api/items/{id}/photos", s.auth(s.upload))
 	mux.HandleFunc("GET /api/photos/{id}", s.auth(s.photo))
 	mux.HandleFunc("GET /api/items/{id}/photos.zip", s.auth(s.downloadItemPhotos))
@@ -641,7 +644,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	var i Item
 	var photoID, detailsJSON string
 	var asking, cost sql.NullInt64
-	e := row.Scan(&i.ID, &i.CollectionID, &i.FamilyID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.Remaining, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState)
+	e := row.Scan(&i.ID, &i.CollectionID, &i.FamilyID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.Remaining, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState, &i.ArchivedAt)
 	if asking.Valid {
 		i.AskingPrice = &asking.Int64
 	}
@@ -661,7 +664,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	return i, e
 }
 
-const itemSelect = `SELECT id,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,COALESCE(location_id,''),notes,quantity,remaining_quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),'') FROM items`
+const itemSelect = `SELECT id,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,COALESCE(location_id,''),notes,quantity,remaining_quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.created_at DESC LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),''),archived_at FROM items`
 
 func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("id")
@@ -801,9 +804,8 @@ func (s *Server) validateItem(r *http.Request, cid string, i *Item) string {
 }
 func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	iid := r.PathValue("id")
-	row := s.db.QueryRowContext(r.Context(), itemSelect+` WHERE id=? AND archived_at IS NULL`, iid)
-	old, e := scanItem(row)
-	if e != nil || !s.owns(r, old.CollectionID) {
+	old, ok := s.ownedItemRecord(r)
+	if !ok || (r.Method != "GET" && old.ArchivedAt != nil) {
 		fail(w, 404, "item not found")
 		return
 	}

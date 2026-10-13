@@ -30,6 +30,17 @@ If the sole owner loses their password, stop the service and run `DATA_DIR=/abso
 
 ## Recovery
 
+Archiving an item hides it from current inventory while preserving its photos,
+notes, sales, and history. In **Inventory & listings**, set **Records** to
+**Archived items**, open the item, and select **Restore item** to return it to
+its collection. Restoring preserves remaining stock and sale records; ended
+listings stay ended. Archived items can be inspected and their original photos
+downloaded, but must be restored before editing or recording a new sale.
+
+Each item's drawer includes a paginated **Activity history** with additions,
+edits, location moves, photo uploads, listing changes, sales, archives, and
+restores. History is retained in full archives and archive imports.
+
 The Account & preferences screen offers username and password changes, light/dark/auto themes, archive download, and archive import. Import validates a Shoal Catalog ZIP and adds its collections, items, history, and photos to the current account. It does not replace the current account or records; importing the same archive twice adds duplicates. Uploads are limited to 1 GB and 4 GB expanded. An archive contains a consistent SQLite snapshot and every referenced original photo. Keep it private because it contains password hashes.
 
 To replace all data from an archive instead, stop the service and run:

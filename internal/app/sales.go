@@ -46,8 +46,8 @@ func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at FROM sales`
 
 func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
-	item, ok := s.ownedListingItem(r)
-	if !ok {
+	item, ok := s.ownedItemRecord(r)
+	if !ok || (r.Method != "GET" && item.ArchivedAt != nil) {
 		fail(w, 404, "item not found")
 		return
 	}

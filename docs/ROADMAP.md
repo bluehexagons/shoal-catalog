@@ -5,6 +5,14 @@ with photos, card/game detail fields, account preferences, basic inventory and
 listing packets, and archive export, add-copy import, and offline restore. The remaining bullets are design targets,
 not a claim that each phase is complete.
 
+## Current priority: private hands-on use
+
+As of 2026-10-13, release packaging, production deployment, and public-release work
+are deferred until the owner has tested the catalogue and used it with a real
+collection. Prioritize comfortable manual entry, reversible archive actions,
+visible activity history, and fixes from that trial. The release and deployment
+milestones below remain future targets.
+
 ## Phase 0: executable contracts
 
 Before building screens, establish the durable parts that are costly to change:
@@ -27,7 +35,8 @@ data directory, and can create/validate an empty full archive.
   (linked copy creation exists; explicit tracking modes and lot splits remain).
 - Photo/attachment ingest, derivative generation, and authenticated media
   access.
-- Search, filters, SQLite FTS, and basic activity timeline.
+- Search, filters, SQLite FTS, and basic activity timeline (paginated item history
+  and archived-item recovery are implemented; FTS remains).
 - JSON/CSV import/export with repeat detection, plus full archive backup and restore.
 
 **Exit condition:** a user can catalogue a manual Pokémon item with multiple

@@ -63,7 +63,10 @@ fields before saving it.
 2. A location move creates an event; changing the current location does not
    erase previous locations.
 3. Deleting an item is a soft archive action. It preserves events and media
-   references until a deliberate permanent-purge workflow is introduced.
+   references until a deliberate permanent-purge workflow is introduced. The
+   current owner can browse archived inventory and restore individual items.
+   Restore only clears the archive flag and records one event; retrying it is
+   safe and does not reopen ended listings or change stock/sales.
 4. A media asset is not deleted merely because an image derivative is rebuilt.
    Original files are immutable after ingest.
 5. A catalogue refresh never overwrites user-entered title, fields, photos,

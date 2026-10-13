@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createRoot } from "react-dom/client";
 import { Icon, type IconName } from "./icons";
 import { moneyLabel, moneyText, parseMoney } from "./money";
+import { describeEvent, type HistoryEvent } from "./history";
 import "./style.css";
 
 type Theme = "auto" | "light" | "dark";
@@ -30,6 +31,7 @@ type Item = {
   costMinor: number | null;
   currency: string;
   listingState: string;
+  archivedAt: string | null;
 };
 type ItemDraft = Pick<
   Item,
@@ -57,6 +59,7 @@ type Listing = {
   photoIds: string[];
 };
 type InventoryPage = { items: Item[]; total: number; limit: number; offset: number };
+type HistoryPage = { events: HistoryEvent[]; total: number; limit: number; offset: number };
 type Sale = {
   id: string;
   quantity: number;
@@ -234,14 +237,16 @@ function Pagination({
   page,
   loading,
   onPage,
+  label = "Item pages",
 }: {
-  page: InventoryPage | null;
+  page: Pick<InventoryPage, "total" | "limit" | "offset"> | null;
   loading: boolean;
   onPage: (offset: number) => void;
+  label?: string;
 }) {
   if (!page || page.total <= page.limit) return null;
   return (
-    <nav className="inventory-pagination" aria-label="Item pages">
+    <nav className="inventory-pagination" aria-label={label}>
       <button
         className="button quiet"
         disabled={loading || page.offset === 0}
@@ -260,6 +265,72 @@ function Pagination({
         Next
       </button>
     </nav>
+  );
+}
+
+function HistoryPanel({ itemId, locations }: { itemId: string; locations: Location[] }) {
+  const [page, setPage] = useState<HistoryPage | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    api<HistoryPage>(`/api/items/${itemId}/history?limit=50&offset=${offset}`, {
+      signal: controller.signal,
+    })
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setPage(found);
+          setLoading(false);
+        }
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) {
+          setError(failure.message);
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [itemId, offset]);
+  return (
+    <section className="history-section">
+      <h3 className="section-title">
+        <Icon name="history" size={19} />
+        Activity history
+      </h3>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : loading ? (
+        <output className="muted">Loading history…</output>
+      ) : page?.events.length ? (
+        <ol className="history-list">
+          {page.events.map((event) => {
+            const description = describeEvent(event, locations);
+            return (
+              <li key={event.id}>
+                <strong>{description.title}</strong>
+                <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString()}</time>
+                {description.detail && <p>{description.detail}</p>}
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="muted">No activity recorded yet.</p>
+      )}
+      <Pagination
+        page={page}
+        loading={loading}
+        label="History pages"
+        onPage={(next) => {
+          setOffset(next);
+          setLoading(true);
+          setError("");
+        }}
+      />
+    </section>
   );
 }
 
@@ -507,95 +578,102 @@ function SalesPanel({ item, onSaved }: { item: Item; onSaved: () => void }) {
       <p className="hint">
         {item.remainingQuantity} of {item.quantity} units remaining. Amounts use {item.currency}.
       </p>
-      {item.remainingQuantity > 0 && item.status !== "traded" && item.status !== "sold" && (
-        <form onSubmit={recordSale}>
-          <div className="form-grid">
-            <Field label="Units sold">
-              <input
-                type="number"
-                min={1}
-                max={item.remainingQuantity}
-                value={quantity}
-                onChange={(event) => setQuantity(Number(event.target.value))}
-                required
-              />
-            </Field>
-            <Field label="Total sale price">
-              <input
-                inputMode="decimal"
-                value={gross}
-                onChange={(event) => setGross(event.target.value)}
-                placeholder="0.00"
-                required
-              />
-            </Field>
-            <Field label="Selling fees">
-              <input
-                inputMode="decimal"
-                value={fees}
-                onChange={(event) => setFees(event.target.value)}
-                placeholder="0.00"
-              />
-            </Field>
-            <Field label="Shipping paid">
-              <input
-                inputMode="decimal"
-                value={shipping}
-                onChange={(event) => setShipping(event.target.value)}
-                placeholder="0.00"
-              />
-            </Field>
-            <Field label="Cost basis for units sold">
-              <input
-                inputMode="decimal"
-                value={basis}
-                onChange={(event) => setBasis(event.target.value)}
-                placeholder="Unknown"
-              />
-            </Field>
-            <Field label="Channel">
-              <input
-                value={channel}
-                onChange={(event) => setChannel(event.target.value)}
-                maxLength={100}
-                placeholder="e.g. local shop"
-              />
-            </Field>
-            <Field label="Private sale notes" wide>
-              <textarea
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                rows={2}
-                maxLength={10000}
-              />
-            </Field>
-          </div>
-          {item.costMinor != null && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() =>
-                setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
-              }
-            >
-              Use proportional item cost (
-              {moneyLabel(Math.round((item.costMinor * quantity) / item.quantity), item.currency)})
-            </button>
-          )}
-          <p className="hint">
-            Net proceeds subtract fees and shipping. Result also subtracts the cost basis when
-            entered.
-          </p>
-          {error && <p className="error">{error}</p>}
-          <div className="drawer-actions">
-            <button className="button primary" disabled={busy}>
-              <Icon name="sale" />
-              Record sale
-            </button>
-          </div>
-        </form>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
-      {error && item.remainingQuantity === 0 && <p className="error">{error}</p>}
+      {!item.archivedAt &&
+        item.remainingQuantity > 0 &&
+        item.status !== "traded" &&
+        item.status !== "sold" && (
+          <form onSubmit={recordSale}>
+            <div className="form-grid">
+              <Field label="Units sold">
+                <input
+                  type="number"
+                  min={1}
+                  max={item.remainingQuantity}
+                  value={quantity}
+                  onChange={(event) => setQuantity(Number(event.target.value))}
+                  required
+                />
+              </Field>
+              <Field label="Total sale price">
+                <input
+                  inputMode="decimal"
+                  value={gross}
+                  onChange={(event) => setGross(event.target.value)}
+                  placeholder="0.00"
+                  required
+                />
+              </Field>
+              <Field label="Selling fees">
+                <input
+                  inputMode="decimal"
+                  value={fees}
+                  onChange={(event) => setFees(event.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Shipping paid">
+                <input
+                  inputMode="decimal"
+                  value={shipping}
+                  onChange={(event) => setShipping(event.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Cost basis for units sold">
+                <input
+                  inputMode="decimal"
+                  value={basis}
+                  onChange={(event) => setBasis(event.target.value)}
+                  placeholder="Unknown"
+                />
+              </Field>
+              <Field label="Channel">
+                <input
+                  value={channel}
+                  onChange={(event) => setChannel(event.target.value)}
+                  maxLength={100}
+                  placeholder="e.g. local shop"
+                />
+              </Field>
+              <Field label="Private sale notes" wide>
+                <textarea
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  rows={2}
+                  maxLength={10000}
+                />
+              </Field>
+            </div>
+            {item.costMinor != null && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() =>
+                  setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
+                }
+              >
+                Use proportional item cost (
+                {moneyLabel(Math.round((item.costMinor * quantity) / item.quantity), item.currency)}
+                )
+              </button>
+            )}
+            <p className="hint">
+              Net proceeds subtract fees and shipping. Result also subtracts the cost basis when
+              entered.
+            </p>
+            <div className="drawer-actions">
+              <button className="button primary" disabled={busy}>
+                <Icon name="sale" />
+                Record sale
+              </button>
+            </div>
+          </form>
+        )}
       {sales.length > 0 && (
         <div className="sales-history">
           <h4>Recorded sales</h4>
@@ -640,12 +718,15 @@ function App() {
     kind: "",
     collection: "",
     listing: "",
+    archived: "false",
   });
   const [inventoryOffset, setInventoryOffset] = useState(0);
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
   const [related, setRelated] = useState<Item[]>([]);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [confirmArchive, setConfirmArchive] = useState(false);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [error, setError] = useState("");
@@ -770,6 +851,12 @@ function App() {
         api<InventoryPage>(`/api/inventory?${params}`, { signal: controller.signal })
           .then((page) => {
             if (!controller.signal.aborted) {
+              if (page.offset > 0 && page.offset >= page.total) {
+                setInventoryOffset(
+                  page.total ? Math.floor((page.total - 1) / page.limit) * page.limit : 0,
+                );
+                return;
+              }
               setInventoryPage(page);
               setInventoryLoading(false);
             }
@@ -805,7 +892,16 @@ function App() {
     setCollections(await api<Collection[]>("/api/collections"));
   }
   async function refreshItems(id = activeId) {
-    if (!id) return;
+    if (view === "inventory") {
+      setInventoryLoading(true);
+      setInventoryFilters((old) => ({ ...old }));
+      await refreshCollections();
+      return;
+    }
+    if (!id) {
+      await refreshCollections();
+      return;
+    }
     const request = collectionRequest.current;
     const [found, places] = await Promise.all([
       api<InventoryPage>(
@@ -814,8 +910,10 @@ function App() {
       api<Location[]>(`/api/collections/${id}/locations`),
     ]);
     if (collectionRequest.current === request) {
-      if (found.total > 0 && found.offset >= found.total) {
-        setCollectionOffset(Math.floor((found.total - 1) / found.limit) * found.limit);
+      if (found.offset > 0 && found.offset >= found.total) {
+        setCollectionOffset(
+          found.total ? Math.floor((found.total - 1) / found.limit) * found.limit : 0,
+        );
         setLoading(true);
       } else {
         setItems(found.items);
@@ -826,6 +924,7 @@ function App() {
     await refreshCollections();
   }
   function navigate(next: View, id: string | null = null) {
+    setConfirmArchive(false);
     selectedRequest.current++;
     collectionRequest.current++;
     setSelected(null);
@@ -856,6 +955,7 @@ function App() {
     setInventoryPage(null);
   }
   async function openItem(id: string) {
+    setConfirmArchive(false);
     const request = ++selectedRequest.current;
     setSelected(null);
     setEditor(null);
@@ -876,6 +976,7 @@ function App() {
     }
   }
   function closeDrawer() {
+    setConfirmArchive(false);
     selectedRequest.current++;
     drawer.current?.close();
     setSelected(null);
@@ -928,9 +1029,10 @@ function App() {
     });
   }
   async function createLocation() {
-    if (!activeId) return;
+    const collectionId = selected?.collectionId ?? activeId;
+    if (!collectionId) return;
     await act(async () => {
-      const location = await api<Location>(`/api/collections/${activeId}/locations`, {
+      const location = await api<Location>(`/api/collections/${collectionId}/locations`, {
         method: "POST",
         body: JSON.stringify({ name: newLocationName }),
       });
@@ -968,7 +1070,6 @@ function App() {
       }
       setEditor(null);
       await refreshItems(targetCollection);
-      if (view === "inventory") setInventoryFilters((old) => ({ ...old }));
     });
   }
   function addRelatedCopy() {
@@ -995,17 +1096,25 @@ function App() {
     setEditor("new");
   }
   async function archiveItem() {
-    if (
-      !selected ||
-      !window.confirm(`Archive “${selected.title}”? It will be removed from this collection.`)
-    )
-      return;
+    if (!selected) return;
     await act(async () => {
       await api(`/api/items/${selected.id}`, { method: "DELETE" });
       closeDrawer();
       await refreshItems();
     });
   }
+  async function restoreItem() {
+    if (!selected) return;
+    const itemId = selected.id;
+    const request = selectedRequest.current;
+    await act(async () => {
+      await api(`/api/items/${itemId}/restore`, { method: "POST" });
+      if (selectedRequest.current === request) await openItem(itemId);
+      await refreshItems();
+      setNotice("Item restored to its collection.");
+    });
+  }
+
   async function uploadPhoto(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -1381,6 +1490,15 @@ function App() {
                     ))}
                   </select>
                 </Field>
+                <Field label="Records">
+                  <select
+                    value={inventoryFilters.archived}
+                    onChange={(e) => updateInventoryFilter("archived", e.target.value)}
+                  >
+                    <option value="false">Current items</option>
+                    <option value="true">Archived items</option>
+                  </select>
+                </Field>
               </div>
             </div>
             <div className="inventory-summary">
@@ -1388,7 +1506,7 @@ function App() {
                 <Icon name="inventory" size={20} />
                 {inventoryLoading
                   ? "Loading inventory…"
-                  : `${inventoryPage?.total ?? 0} matching items`}
+                  : `${inventoryPage?.total ?? 0} matching ${inventoryPage?.total === 1 ? "item" : "items"}`}
               </h2>
               <span className="muted">
                 {inventoryPage && !inventoryLoading && inventoryPage.total > 0
@@ -1402,7 +1520,11 @@ function App() {
               <div className="empty panel">
                 <Icon name="inventory" size={45} />
                 <h2>No matching items</h2>
-                <p>Change the filters or add items to a collection.</p>
+                <p>
+                  {inventoryFilters.archived === "true"
+                    ? "Archived items appear here and can be restored to their collection."
+                    : "Change the filters or add items to a collection."}
+                </p>
               </div>
             ) : (
               <div className="inventory-table">
@@ -1420,10 +1542,7 @@ function App() {
                     className="inventory-row"
                     data-kind={item.kind}
                     key={item.id}
-                    onClick={() => {
-                      navigate("collection", item.collectionId);
-                      void openItem(item.id);
-                    }}
+                    onClick={() => void openItem(item.id)}
                   >
                     <span className="inventory-item">
                       <span className="inventory-thumb">
@@ -1434,7 +1553,10 @@ function App() {
                         )}
                       </span>
                       <span>
-                        <strong>{item.title}</strong>
+                        <strong>
+                          {item.title}{" "}
+                          {item.archivedAt && <span className="archived-label">Archived</span>}
+                        </strong>
                         <small>
                           {[item.kind, variantLabel(item), item.condition]
                             .filter(Boolean)
@@ -1732,6 +1854,11 @@ function App() {
                 <Icon name="close" size={19} />
               </button>
             </div>
+            {error && (
+              <p className="error drawer-error" role="alert">
+                {error}
+              </p>
+            )}
             {editor ? (
               <form onSubmit={saveItem} className="drawer-body">
                 <div className="form-grid">
@@ -1933,6 +2060,22 @@ function App() {
             ) : (
               selected && (
                 <div className="drawer-body" key={selected.id}>
+                  {selected.archivedAt && (
+                    <div className="archived-banner">
+                      <strong>Archived item</strong>
+                      <p>
+                        Archived {new Date(selected.archivedAt).toLocaleString()}. Restore it to
+                        make changes. Photos and history are preserved.
+                      </p>
+                      <button className="button primary" onClick={restoreItem} disabled={busy}>
+                        <Icon name="restore" />
+                        Restore item
+                      </button>
+                      <p className="hint">
+                        Restoring keeps its stock and sales records. Ended listings stay ended.
+                      </p>
+                    </div>
+                  )}
                   <div className="detail-photo">
                     {selected.photos[0] ? (
                       <img src={selected.photos[0].url} alt={selected.title} />
@@ -1994,7 +2137,11 @@ function App() {
                         <Icon name="copy" size={19} />
                         Copies and variants
                       </h3>
-                      <button className="text-button" onClick={addRelatedCopy}>
+                      <button
+                        className="text-button"
+                        onClick={addRelatedCopy}
+                        disabled={Boolean(selected.archivedAt)}
+                      >
                         <Icon name="copy" size={16} />
                         Add copy or variant
                       </button>
@@ -2068,76 +2215,105 @@ function App() {
                         ))}
                       </div>
                     )}
-                    <form onSubmit={uploadPhoto} className="photo-upload">
-                      <Field label="Add photo (JPEG or PNG, up to 10 MB)">
-                        <input name="photo" type="file" accept="image/jpeg,image/png" required />
-                      </Field>
-                      <button className="button secondary" disabled={busy}>
-                        <Icon name="upload" />
-                        Upload photo
-                      </button>
-                    </form>
+                    {!selected.archivedAt && (
+                      <form onSubmit={uploadPhoto} className="photo-upload">
+                        <Field label="Add photo (JPEG or PNG, up to 10 MB)">
+                          <input name="photo" type="file" accept="image/jpeg,image/png" required />
+                        </Field>
+                        <button className="button secondary" disabled={busy}>
+                          <Icon name="upload" />
+                          Upload photo
+                        </button>
+                      </form>
+                    )}
                   </section>
-                  <ListingPanel
-                    item={selected}
-                    onSaved={(state, price, currency) => {
-                      setSelected((old) =>
-                        old && old.id === selected.id
-                          ? {
-                              ...old,
-                              listingState: state,
-                              askingPriceMinor: price ?? old.askingPriceMinor,
-                              currency,
-                              status:
-                                state === "posted" && old.status === "owned"
-                                  ? "available"
-                                  : old.status,
-                            }
-                          : old,
-                      );
-                      void refreshItems();
-                    }}
-                  />
+                  {!selected.archivedAt && (
+                    <>
+                      <ListingPanel
+                        item={selected}
+                        onSaved={(state, price, currency) => {
+                          setSelected((old) =>
+                            old && old.id === selected.id
+                              ? {
+                                  ...old,
+                                  listingState: state,
+                                  askingPriceMinor: price ?? old.askingPriceMinor,
+                                  currency,
+                                  status:
+                                    state === "posted" && old.status === "owned"
+                                      ? "available"
+                                      : old.status,
+                                }
+                              : old,
+                          );
+                          setHistoryRevision((old) => old + 1);
+                          void refreshItems().catch((failure) => setError(failure.message));
+                        }}
+                      />
+                      <div className="drawer-actions">
+                        <button
+                          className="button primary"
+                          onClick={() => {
+                            setDraft({
+                              title: selected.title,
+                              familyId: selected.familyId,
+                              kind: selected.kind,
+                              condition: selected.condition,
+                              status: selected.status,
+                              locationId: selected.locationId,
+                              notes: selected.notes,
+                              quantity: selected.quantity,
+                              details: selected.details ?? {},
+                              sku: selected.sku,
+                              askingPriceText: moneyText(selected.askingPriceMinor),
+                              costText: moneyText(selected.costMinor),
+                              currency: selected.currency,
+                            });
+                            setEditor("edit");
+                          }}
+                        >
+                          <Icon name="edit" />
+                          Edit item
+                        </button>
+                        <button
+                          className="button danger"
+                          onClick={() => setConfirmArchive(true)}
+                          disabled={busy || confirmArchive}
+                        >
+                          <Icon name="archive" />
+                          Archive item
+                        </button>
+                      </div>
+                      {confirmArchive && (
+                        <div className="archive-confirm">
+                          <p>
+                            Archive “{selected.title}”? You can restore it from Archived items in
+                            Inventory & listings.
+                          </p>
+                          <div className="drawer-actions">
+                            <button className="button danger" onClick={archiveItem} disabled={busy}>
+                              Confirm archive
+                            </button>
+                            <button
+                              className="button quiet"
+                              onClick={() => setConfirmArchive(false)}
+                              disabled={busy}
+                            >
+                              Keep item
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                   <SalesPanel
                     item={selected}
                     onSaved={() => {
                       void openItem(selected.id);
-                      void refreshItems();
-                      setInventoryLoading(true);
-                      setInventoryPage(null);
-                      setInventoryFilters((old) => ({ ...old }));
+                      void refreshItems().catch((failure) => setError(failure.message));
                     }}
                   />
-                  <div className="drawer-actions">
-                    <button
-                      className="button primary"
-                      onClick={() => {
-                        setDraft({
-                          title: selected.title,
-                          familyId: selected.familyId,
-                          kind: selected.kind,
-                          condition: selected.condition,
-                          status: selected.status,
-                          locationId: selected.locationId,
-                          notes: selected.notes,
-                          quantity: selected.quantity,
-                          details: selected.details ?? {},
-                          sku: selected.sku,
-                          askingPriceText: moneyText(selected.askingPriceMinor),
-                          costText: moneyText(selected.costMinor),
-                          currency: selected.currency,
-                        });
-                        setEditor("edit");
-                      }}
-                    >
-                      <Icon name="edit" />
-                      Edit item
-                    </button>
-                    <button className="button danger" onClick={archiveItem} disabled={busy}>
-                      <Icon name="archive" />
-                      Archive item
-                    </button>
-                  </div>
+                  <HistoryPanel key={historyRevision} itemId={selected.id} locations={locations} />
                 </div>
               )
             )}

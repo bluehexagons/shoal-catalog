@@ -29,7 +29,7 @@ func safeDownloadName(name string) string {
 func (s *Server) downloadItemPhotos(w http.ResponseWriter, r *http.Request) {
 	iid := r.PathValue("id")
 	var collectionID, title string
-	if err := s.db.QueryRowContext(r.Context(), `SELECT collection_id,title FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&collectionID, &title); err != nil || !s.owns(r, collectionID) {
+	if err := s.db.QueryRowContext(r.Context(), `SELECT collection_id,title FROM items WHERE id=?`, iid).Scan(&collectionID, &title); err != nil || !s.owns(r, collectionID) {
 		fail(w, 404, "item not found")
 		return
 	}

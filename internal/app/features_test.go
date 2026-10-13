@@ -244,6 +244,9 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	if _, err := source.db.Exec(`UPDATE items SET family_id='i' WHERE id='i'; INSERT INTO items(id,collection_id,family_id,title,kind,condition,remaining_quantity,created_at,details_json) VALUES('copy','c','i','Dark Magician variant','Trading card','Played',1,'2026-01-03T00:00:00Z','{"edition":"Unlimited"}')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := source.db.Exec(`INSERT INTO locations VALUES('from','c','Binder'),('to','c','Box'); UPDATE items SET location_id='to',archived_at='2026-01-04T00:00:00Z' WHERE id='i'; INSERT INTO events VALUES('move','i','moved','from -> to','2026-01-03T00:00:00Z'); INSERT INTO events VALUES('archive','i','archived','','2026-01-04T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
 	download := httptest.NewRecorder()
 	source.archive(download, featureRequest("GET", "/api/archive", nil))
 	if download.Code != 200 {
@@ -304,5 +307,9 @@ func TestArchiveImportAddsRecordsWithoutReplacingAccount(t *testing.T) {
 	var newPhotoID string
 	if err = target.db.QueryRow(`SELECT id FROM photos`).Scan(&newPhotoID); err != nil || selected != `["`+newPhotoID+`"]` {
 		t.Fatalf("listing photo mapping: selected=%s photo=%s %v", selected, newPhotoID, err)
+	}
+	var detail, fromID, toID, archivedAt string
+	if err = target.db.QueryRow(`SELECT e.detail,a.id,b.id,i.archived_at FROM events e JOIN items i ON i.id=e.item_id JOIN locations a ON a.collection_id=i.collection_id AND a.name='Binder' JOIN locations b ON b.collection_id=i.collection_id AND b.name='Box' WHERE e.type='moved'`).Scan(&detail, &fromID, &toID, &archivedAt); err != nil || detail != fromID+" -> "+toID || archivedAt != "2026-01-04T00:00:00Z" {
+		t.Fatalf("import lost archive/history references: %q %q %v", detail, archivedAt, err)
 	}
 }

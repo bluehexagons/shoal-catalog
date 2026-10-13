@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -332,7 +333,7 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	if err != nil {
 		return result, err
 	}
-	rows, err = source.QueryContext(ctx, `SELECT item_id,type,detail,created_at FROM events`)
+	rows, err = source.QueryContext(ctx, `SELECT item_id,type,detail,created_at FROM events ORDER BY created_at,rowid`)
 	if err != nil {
 		return result, err
 	}
@@ -345,6 +346,18 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		if !ok {
 			err = errors.New("archive event has no item")
 			break
+		}
+		if eventType == "moved" {
+			if from, to, found := strings.Cut(detail, " -> "); found {
+				// Preserve location references after the imported records receive new IDs.
+				if mapped, exists := locations[from]; exists {
+					from = mapped
+				}
+				if mapped, exists := locations[to]; exists {
+					to = mapped
+				}
+				detail = from + " -> " + to
+			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO events(id,item_id,type,detail,created_at) VALUES(?,?,?,?,?)`, id(), newItem, eventType, detail, created)
 		if err != nil {

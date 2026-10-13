@@ -2,7 +2,6 @@ package app
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 )
 
@@ -32,26 +31,24 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid listing filter")
 		return
 	}
-	limit := 50
-	if params.Has("limit") {
-		parsed, err := strconv.Atoi(params.Get("limit"))
-		if err != nil || parsed < 1 || parsed > 100 {
-			fail(w, 400, "limit must be 1–100")
-			return
-		}
-		limit = parsed
+	limit, offset, err := pageParams(params)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
 	}
-	offset := 0
-	if params.Has("offset") {
-		parsed, err := strconv.Atoi(params.Get("offset"))
-		if err != nil || parsed < 0 || parsed > 1000000 {
-			fail(w, 400, "invalid offset")
+	archiveClause := "archived_at IS NULL"
+	if params.Has("archived") {
+		switch params.Get("archived") {
+		case "true":
+			archiveClause = "archived_at IS NOT NULL"
+		case "false":
+		default:
+			fail(w, 400, "archived must be true or false")
 			return
 		}
-		offset = parsed
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
-	where := ` WHERE archived_at IS NULL AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
+	where := ` WHERE ` + archiveClause + ` AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
 		AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
 		AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')
 		AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)`
