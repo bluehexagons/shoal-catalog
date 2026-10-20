@@ -88,7 +88,12 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := zip.NewWriter(output)
 	manifest := archiveManifest{Format: "cardhoard-archive-v1", CreatedAt: time.Now().UTC().Format(time.RFC3339), Entries: []archiveEntry{}}
+	var total uint64
 	add := func(name, path string, expectedHash string) error {
+		// Reserve entries for README.txt and manifest.json so successful downloads restore.
+		if len(manifest.Entries) >= maxArchiveEntries-2 {
+			return fmt.Errorf("too many archive entries")
+		}
 		source, e := os.Open(path)
 		if e != nil {
 			return e
@@ -105,6 +110,10 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
+		if uint64(size) > maxArchiveBytes-total {
+			return fmt.Errorf("archive exceeds size limit")
+		}
+		total += uint64(size)
 		actual := hex.EncodeToString(digest.Sum(nil))
 		if expectedHash != "" && actual != expectedHash {
 			return fmt.Errorf("object checksum mismatch: %s", name)
@@ -128,6 +137,7 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 			body := []byte(fmt.Sprintf("Shoal Catalog archive v1\nCreated: %s\n\nKeep this archive private: it contains account password hashes.\nTo restore, stop Shoal Catalog and run:\n  DATA_DIR=/absolute/path/to/data shoal-catalog restore /path/to/archive.zip\nThe previous data directory is retained beside the restored directory.\n", manifest.CreatedAt))
 			_, err = entry.Write(body)
 			if err == nil {
+				total += uint64(len(body))
 				digest := sha256.Sum256(body)
 				manifest.Entries = append(manifest.Entries, archiveEntry{Path: "README.txt", SHA256: hex.EncodeToString(digest[:]), Size: int64(len(body))})
 			}
@@ -137,6 +147,8 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 		body, e := json.MarshalIndent(manifest, "", "  ")
 		if e != nil {
 			err = e
+		} else if len(body) > maxManifestBytes || total > maxArchiveBytes || uint64(len(body)) > maxArchiveBytes-total {
+			err = fmt.Errorf("archive exceeds size limit")
 		} else {
 			entry, e := writer.Create("manifest.json")
 			if e != nil {

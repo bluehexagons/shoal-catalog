@@ -19,7 +19,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const maxArchiveBytes uint64 = 100 << 30
+const (
+	maxArchiveBytes   uint64 = 100 << 30
+	maxArchiveEntries        = 100000
+	// Accommodate the manifest for every permitted object, including legacy indentation.
+	maxManifestBytes = 32 << 20
+)
 
 var objectName = regexp.MustCompile(`^objects/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})$`)
 
@@ -67,7 +72,7 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 		return err
 	}
 	defer archive.Close()
-	if len(archive.File) > 100000 {
+	if len(archive.File) > maxArchiveEntries {
 		return errors.New("too many archive entries")
 	}
 	var manifest archiveManifest
@@ -94,14 +99,14 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 	if mf == nil || files["database.sqlite"] == nil {
 		return errors.New("archive is missing required entries")
 	}
-	if mf.UncompressedSize64 > 1<<20 {
+	if mf.UncompressedSize64 > maxManifestBytes {
 		return errors.New("manifest is too large")
 	}
 	manifestReader, err := mf.Open()
 	if err != nil {
 		return err
 	}
-	err = json.NewDecoder(io.LimitReader(manifestReader, 1<<20)).Decode(&manifest)
+	err = json.NewDecoder(io.LimitReader(manifestReader, maxManifestBytes)).Decode(&manifest)
 	manifestReader.Close()
 	if err != nil {
 		return err

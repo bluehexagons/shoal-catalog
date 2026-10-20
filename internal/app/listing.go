@@ -103,6 +103,12 @@ func (s *Server) listing(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "too many listing photos")
 		return
 	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "listing unavailable")
+		return
+	}
+	defer tx.Rollback()
 	seen := map[string]bool{}
 	for _, photoID := range listing.PhotoIDs {
 		if len(photoID) != 32 || seen[photoID] {
@@ -111,17 +117,11 @@ func (s *Server) listing(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[photoID] = true
 		var found int
-		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM photos WHERE id=? AND item_id=?`, photoID, item.ID).Scan(&found); err != nil || found != 1 {
+		if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM photos WHERE id=? AND item_id=?`, photoID, item.ID).Scan(&found); err != nil || found != 1 {
 			fail(w, 400, "listing photo is not attached to this item")
 			return
 		}
 	}
-	tx, err := s.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		fail(w, 500, "listing unavailable")
-		return
-	}
-	defer tx.Rollback()
 	// Availability must be checked in the same transaction as the listing write.
 	// A sale or archive may have committed after the initial item lookup.
 	if err = tx.QueryRowContext(r.Context(), `SELECT status FROM items WHERE id=? AND archived_at IS NULL`, item.ID).Scan(&item.Status); err != nil {

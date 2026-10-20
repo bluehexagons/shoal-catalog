@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -96,7 +98,11 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "move current and archived items before removing this location")
 			return
 		}
-		_, err = tx.ExecContext(r.Context(), `UPDATE templates SET draft_json=json_set(draft_json,'$.locationId','') WHERE owner_id=? AND json_extract(draft_json,'$.locationId')=?`, uid, lid)
+		// Freeze readable movement history before deleting the name it resolves to.
+		err = preserveLocationHistory(r.Context(), tx, lid)
+		if err == nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE templates SET draft_json=json_set(draft_json,'$.locationId','') WHERE owner_id=? AND json_extract(draft_json,'$.locationId')=?`, uid, lid)
+		}
 		if err == nil {
 			_, err = tx.ExecContext(r.Context(), `DELETE FROM locations WHERE id=?`, lid)
 		}
@@ -114,4 +120,59 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// Legacy movement events store location IDs. Preserve their labels as a snapshot
+// when a referenced location is removed; snapshots survive archive imports unchanged.
+func preserveLocationHistory(ctx context.Context, tx *sql.Tx, lid string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.detail FROM events e JOIN items i ON i.id=e.item_id WHERE e.type='moved' AND i.collection_id=(SELECT collection_id FROM locations WHERE id=?)`, lid)
+	if err != nil {
+		return err
+	}
+	type movement struct{ id, from, to string }
+	movements := []movement{}
+	for rows.Next() {
+		var eid, detail string
+		if err = rows.Scan(&eid, &detail); err != nil {
+			break
+		}
+		from, to, ok := strings.Cut(detail, " -> ")
+		if ok && (from == lid || to == lid) {
+			movements = append(movements, movement{eid, from, to})
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	name := func(id string) (string, error) {
+		if id == "" {
+			return "No location", nil
+		}
+		var value string
+		err := tx.QueryRowContext(ctx, `SELECT name FROM locations WHERE id=?`, id).Scan(&value)
+		if err == sql.ErrNoRows {
+			return "Unknown location", nil
+		}
+		return value, err
+	}
+	for _, move := range movements {
+		from, err := name(move.from)
+		if err != nil {
+			return err
+		}
+		to, err := name(move.to)
+		if err != nil {
+			return err
+		}
+		// A distinct type keeps literal names unambiguous, even when names contain arrows.
+		detail, _ := json.Marshal(map[string]string{"from": from, "to": to})
+		if _, err = tx.ExecContext(ctx, `UPDATE events SET type='location changed',detail=? WHERE id=?`, string(detail), move.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

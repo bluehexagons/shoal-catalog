@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -259,5 +260,62 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(target, "cardhoard.sqlite3")); err != nil {
 		t.Fatal("active data changed after invalid restore")
+	}
+}
+
+func TestArchiveWithFiveThousandObjectsRestores(t *testing.T) {
+	s, item := historyItem(t)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for index := 0; index < 5000; index++ {
+		media := []byte(fmt.Sprintf("original-photo-%d", index))
+		h := hash(string(media))
+		dir := filepath.Join(s.dataDir, "objects", h[:2], h[2:4])
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, h), media, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(`INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES(?,?,?,?,?,?)`, fmt.Sprintf("photo-%d", index), item.ID, h, "front.jpg", "image/jpeg", item.CreatedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	s.archive(response, featureRequest("GET", "/api/archive", nil))
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	reader, err := zip.NewReader(bytes.NewReader(response.Body.Bytes()), int64(response.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range reader.File {
+		if file.Name == "manifest.json" && file.UncompressedSize64 <= 1<<20 {
+			t.Fatal("fixture did not exceed old manifest limit")
+		}
+	}
+	archive := filepath.Join(t.TempDir(), "many-photos.zip")
+	if err = os.WriteFile(archive, response.Body.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "restored")
+	if err = Restore(target, archive); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(target, "cardhoard.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var count int
+	if err = db.QueryRow(`SELECT count(*) FROM photos`).Scan(&count); err != nil || count != 5000 {
+		t.Fatalf("restored photos: %d %v", count, err)
 	}
 }

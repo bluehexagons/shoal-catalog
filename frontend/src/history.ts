@@ -19,6 +19,16 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
     "listing posted": "Listing marked posted",
     "listing ended": "Listing ended",
   };
+  if (event.type === "location changed") {
+    try {
+      const { from, to } = JSON.parse(event.detail);
+      if (typeof from === "string" && typeof to === "string")
+        return { title: "Location changed", detail: `${from} → ${to}` };
+    } catch {
+      /* Fall back gracefully if an old event is malformed. */
+    }
+    return { title: "Location changed", detail: "Location details unavailable" };
+  }
   if (event.type === "moved") {
     const [from, to] = event.detail.split(" -> ");
     const name = (id: string | undefined) =>

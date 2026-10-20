@@ -26,7 +26,8 @@ Use a small trial collection before repeating these actions on valuable records.
 2. **Collection and location editing:** use **Manage collection & locations** to
    rename a collection and a location. Check assigned items and their activity
    history. A location used by a current or archived item cannot be removed.
-   Removing an empty location also clears that default from saved entry templates.
+   Removing an empty location also clears that default from saved entry templates
+   and preserves readable names in existing movement history.
 3. **Draft protection:** change an item, listing, collection, location, or account
    form, then try closing it or navigating away. Keep editing or explicitly discard.
    Reload an interrupted item form, keep the browser's reload confirmation, and
@@ -51,14 +52,18 @@ Use a small trial collection before repeating these actions on valuable records.
    Try duplicate rows, invalid quantities, and exact decimal prices. Fix invalid
    rows before importing. Duplicate checks include archived items and use SKU, or
    title/type/detail fields when an incoming SKU is absent. Skip duplicates is the
-   default; Allow copies deliberately creates separate records. Network retries
-   reuse an import receipt instead of creating another batch. **Undo this import**
+   default; Allow copies deliberately creates separate records. If a response is lost,
+   use **Retry pending import** to confirm the original batch. The pending request
+   survives navigation or reload in the same tab when session storage is available;
+   starting another import stays disabled until it is resolved. **Undo this import**
    archives its new items; restore them from archived inventory if needed.
 7. **Sale reversals:** record a partial sale, then reverse it with a reason. Check
    remaining stock, the unchanged original sale amounts, the reversal annotation,
    and item history. Reverse a final-unit sale too: prior availability is restored,
    while ended listings stay ended. Repeated reversal requests do not restore stock
-   twice. Archived items must be restored before reversing a sale.
+   twice. Archived items must be restored before reversing a sale. If stock was manually
+   marked sold or traded after the sale, review the item and restore an appropriate
+   inventory status before reversing it; inconsistent stock is rejected.
 8. **Browsing and backup:** filter by location or No location; sort by title,
    set/card number, asking price, location, or creation date. Price sorting groups
    currencies rather than converting them, with unknown prices last. Export the
@@ -104,7 +109,13 @@ field resets, and scoped draft recovery with corrupt/unavailable browser storage
 
 A live HTTP smoke check against isolated data also exercised the registered routes, authenticated mutations, import receipts, media responses, listing packets, and origin protection.
 
-The collaborative preview loaded the setup interface against an isolated test
-instance. Its hidden preview surface prevented screenshots and effective clicks,
-so interactive desktop/mobile browser coverage of these new workflows remains
-unverified. This is a preview limitation, not a confirmed application failure.
+Interactive checks against isolated data cover interrupted-draft recovery after browsing
+another item, successive entries started from inventory, photo removal while a sale is
+unsaved, a delayed organization save after changing collections, and import retries
+after a simulated lost response. Mixed current/archived imports can be undone and
+archive-only retries are idempotent. Desktop and mobile layouts were checked.
+
+Backup regression coverage includes generating and restoring an archive with 5,000
+distinct photo objects and a manifest larger than 1 MiB. Archive creation and CLI
+restore share limits of 100,000 ZIP entries, 100 GB expanded data, and a 32 MiB
+manifest. Web archive import retains its smaller 1 GB upload / 4 GB expanded limits.

@@ -15,8 +15,8 @@ export function useUnsavedGuard(dirty: boolean, onDiscard: () => void) {
   useEffect(() => {
     if (pending) dialog.current?.showModal();
   }, [pending]);
-  function request(action: () => void) {
-    if (dirty) setPending(() => action);
+  function request(action: () => void, force = false) {
+    if (dirty || force) setPending(() => action);
     else action();
   }
   function keep() {
@@ -33,7 +33,7 @@ export function useUnsavedGuard(dirty: boolean, onDiscard: () => void) {
   const prompt = pending ? (
     <dialog ref={dialog} className="discard-dialog" onCancel={keep}>
       <h2>Discard unsaved changes?</h2>
-      <p>Your form has changes that have not been saved.</p>
+      <p>Unsaved form changes or an interrupted draft will be discarded.</p>
       <div className="actions">
         <button className="button primary" onClick={keep}>
           Continue editing

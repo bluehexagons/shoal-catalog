@@ -365,8 +365,16 @@ func prepareTransfer(tx *sql.Tx, input transferInput, uid string) (transferPrevi
 		if previous := known[key]; previous != "" {
 			row.Duplicate = previous
 			preview.Duplicates++
-		} else {
-			known[key] = fmt.Sprintf("Row %d in this file", row.Row)
+			if input.Duplicates != "allow" {
+				continue
+			}
+		}
+		label := fmt.Sprintf("Row %d in this file", row.Row)
+		// Match later rows just as if accepted rows already existed in the catalog.
+		for _, key := range []string{key, identityKey(row.Item.Title, row.Item.Kind, row.Item.Details)} {
+			if known[key] == "" {
+				known[key] = label
+			}
 		}
 	}
 	body, _ := json.Marshal(struct {

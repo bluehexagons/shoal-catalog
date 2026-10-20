@@ -27,7 +27,13 @@ import { nextDraft } from "./entry";
 import { TransferPanel } from "./transfer";
 import { BulkTools } from "./bulk-tools";
 import { useUnsavedGuard } from "./unsaved";
-import { clearRecovery, readDraft, recoveryKey, type RecoveredDraft } from "./drafts";
+import {
+  clearItemRecovery,
+  clearRecovery,
+  readDraft,
+  recoveryKey,
+  type RecoveredDraft,
+} from "./drafts";
 import "./style.css";
 
 const kinds = [
@@ -807,6 +813,7 @@ function App() {
   const collectionRequest = useRef(0);
   const drawer = useRef<HTMLDialogElement>(null);
   const drawerOpen = Boolean(selected || editor);
+  const navigationRevision = collectionRequest.current;
 
   const active = collections.find((c) => c.id === activeId) ?? null;
   const selectedId = selected?.id;
@@ -819,8 +826,9 @@ function App() {
     (view === "account" &&
       !!(accountPassword || nextPassword || (account && nextUsername !== account.username)));
   const guard = useUnsavedGuard(itemDirty || listingDirty || salesDirty || auxiliaryDirty, () => {
-    if (owner) clearRecovery(owner, selected?.id ?? "");
-    setRecoveredDraft(null);
+    if (owner && editor) clearItemRecovery(owner);
+    if (owner && selected) clearRecovery(owner, selected.id);
+    if (editor) setRecoveredDraft(null);
     setListingDirty(false);
     setSalesDirty(false);
     setOrganizationDirty(false);
@@ -1125,10 +1133,8 @@ function App() {
     guard.request(closeDrawerNow);
   }
   function closeDrawerNow() {
-    if (owner) clearRecovery(owner, selected?.id ?? "");
     setListingDirty(false);
     setSalesDirty(false);
-    setRecoveredDraft(null);
     setConfirmArchive(false);
     selectedRequest.current++;
     drawer.current?.close();
@@ -1236,6 +1242,7 @@ function App() {
         }
       setRecoveredDraft(null);
       if (another) {
+        setActiveId(targetCollection);
         const value = nextDraft(draft);
         setSelected(null);
         setDraft(value);
@@ -1247,6 +1254,13 @@ function App() {
       } else setEditor(null);
       await refreshItems(targetCollection);
     });
+  }
+  function requestItemEditor(action: () => void) {
+    guard.request(() => {
+      if (owner && recoveredDraft) clearItemRecovery(owner);
+      setRecoveredDraft(null);
+      action();
+    }, Boolean(recoveredDraft));
   }
   function addRelatedCopy() {
     if (!selected) return;
@@ -1554,7 +1568,7 @@ function App() {
             <button
               className="button quiet"
               onClick={() => {
-                if (owner) clearRecovery(owner);
+                if (owner) clearItemRecovery(owner);
                 setRecoveredDraft(null);
               }}
             >
@@ -1563,7 +1577,12 @@ function App() {
           </div>
         )}
         {view === "transfer" && (
-          <TransferPanel collections={collections} onImported={refreshCollections} />
+          <TransferPanel
+            key={owner}
+            owner={owner}
+            collections={collections}
+            onImported={refreshCollections}
+          />
         )}
         {view === "overview" && (
           <div className="page" data-view="overview">
@@ -1954,13 +1973,15 @@ function App() {
               </div>
               <button
                 className="button primary"
-                onClick={() => {
-                  const value = emptyDraft();
-                  setDraft(value);
-                  setDraftBase(JSON.stringify(value));
-                  setSelected(null);
-                  setEditor("new");
-                }}
+                onClick={() =>
+                  requestItemEditor(() => {
+                    const value = emptyDraft();
+                    setDraft(value);
+                    setDraftBase(JSON.stringify(value));
+                    setSelected(null);
+                    setEditor("new");
+                  })
+                }
               >
                 <Icon name="plus" />
                 Add item
@@ -1975,8 +1996,8 @@ function App() {
                 locations={locations}
                 onSaved={async () => {
                   await refreshCollections();
-                  setLocations(await api<Location[]>(`/api/collections/${active.id}/locations`));
-                  await refreshItems();
+                  if (collectionRequest.current === navigationRevision)
+                    await refreshItems(active.id);
                 }}
               />
             )}
@@ -2556,7 +2577,7 @@ function App() {
                       </h3>
                       <button
                         className="text-button"
-                        onClick={() => guard.request(addRelatedCopy)}
+                        onClick={() => requestItemEditor(addRelatedCopy)}
                         disabled={busy || Boolean(selected.archivedAt)}
                       >
                         <Icon name="copy" size={16} />
@@ -2678,7 +2699,7 @@ function App() {
                           className="button primary"
                           disabled={busy}
                           onClick={() =>
-                            guard.request(() => {
+                            requestItemEditor(() => {
                               const value: ItemDraft = {
                                 title: selected.title,
                                 familyId: selected.familyId,

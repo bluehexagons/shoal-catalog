@@ -56,11 +56,20 @@ export function clearRecovery(owner: string, itemId?: string) {
       const key = sessionStorage.key(index);
       if (
         key &&
-        (key === recoveryKey(owner) ||
+        ((itemId === undefined &&
+          (key === recoveryKey(owner) || key === `shoal:import:${owner}`)) ||
           (itemId === undefined ? key.startsWith(prefix) : key === prefix + itemId))
       )
         sessionStorage.removeItem(key);
     }
+  } catch {
+    /* Storage can be disabled by browser policy. */
+  }
+}
+
+export function clearItemRecovery(owner: string) {
+  try {
+    sessionStorage.removeItem(recoveryKey(owner));
   } catch {
     /* Storage can be disabled by browser policy. */
   }

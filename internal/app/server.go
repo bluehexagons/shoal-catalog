@@ -919,6 +919,11 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		// Recheck the record after decoding; another tab may have archived or moved it.
+		if e = tx.QueryRowContext(r.Context(), `SELECT COALESCE(location_id,'') FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&old.LocationID); e != nil {
+			fail(w, 409, "item is no longer available")
+			return
+		}
 		detailsJSON, _ := json.Marshal(i.Details)
 		var soldUnits int
 		if e = tx.QueryRowContext(r.Context(), `SELECT COALESCE(SUM(quantity),0) FROM sales WHERE item_id=? AND NOT EXISTS(SELECT 1 FROM sale_reversals WHERE sale_id=sales.id)`, iid).Scan(&soldUnits); e != nil {
@@ -1063,6 +1068,11 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var available int
+	if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&available); e != nil || available != 1 {
+		fail(w, 409, "item is no longer available")
+		return
+	}
 	_, e = tx.ExecContext(r.Context(), `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at,sort_order) SELECT ?,?,?,?,?,?,COALESCE(MAX(sort_order),-1)+1 FROM photos WHERE item_id=?`, p.ID, iid, hexHash, name, kind, time.Now().UTC().Format(time.RFC3339), iid)
 	if e == nil {
 		e = insertEvent(r.Context(), tx, iid, "photo added", name)

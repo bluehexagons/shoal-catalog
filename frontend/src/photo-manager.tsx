@@ -20,6 +20,7 @@ export function PhotoManager({
     [error, setError] = useState(""),
     [remove, setRemove] = useState("");
   async function change(task: () => Promise<unknown>) {
+    if (disabled || busy || unsaved) return;
     setBusy(true);
     onBusyChange(true);
     setError("");
@@ -124,7 +125,7 @@ export function PhotoManager({
               <p>Remove this photo from the item and its listing selection?</p>
               <button
                 className="button danger"
-                disabled={busy}
+                disabled={disabled || busy || unsaved}
                 onClick={() =>
                   void change(() => api(`/api/photos/${photo.id}`, { method: "DELETE" }))
                 }

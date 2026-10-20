@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { describeEvent } from "../src/history.ts";
 import { nextDraft } from "../src/entry.ts";
-import { clearRecovery, readDraft, recoveryKey } from "../src/drafts.ts";
+import { clearItemRecovery, clearRecovery, readDraft, recoveryKey } from "../src/drafts.ts";
 
 const draft = {
   title: "Card",
@@ -45,14 +46,19 @@ test("draft recovery is owner-scoped and tolerates corrupt or unavailable storag
   sessionStorage.setItem(recoveryKey("owner"), JSON.stringify(saved));
   assert.deepEqual(readDraft("owner"), saved);
   assert.equal(readDraft("another-owner"), null);
+  sessionStorage.setItem("shoal:import:owner", "pending");
   sessionStorage.setItem("shoal:listing:owner:item-a", "saved");
   sessionStorage.setItem("shoal:listing:owner:item-b", "saved");
   sessionStorage.setItem("shoal:listing:another-owner:item-a", "saved");
   clearRecovery("owner", "item-a");
+  assert.deepEqual(readDraft("owner"), saved);
+  clearItemRecovery("owner");
   assert.equal(readDraft("owner"), null);
   assert.equal(sessionStorage.getItem("shoal:listing:owner:item-b"), "saved");
   assert.equal(sessionStorage.getItem("shoal:listing:owner:item-a"), null);
+  assert.equal(sessionStorage.getItem("shoal:import:owner"), "pending");
   clearRecovery("owner");
+  assert.equal(sessionStorage.getItem("shoal:import:owner"), null);
   assert.equal(sessionStorage.getItem("shoal:listing:owner:item-b"), null);
   assert.equal(sessionStorage.getItem("shoal:listing:another-owner:item-a"), "saved");
   for (const bad of [
@@ -68,4 +74,24 @@ test("draft recovery is owner-scoped and tolerates corrupt or unavailable storag
     throw new Error("disabled");
   };
   assert.equal(readDraft("owner"), null);
+});
+
+test("deleted location history retains literal labels without live location references", () => {
+  const event = {
+    id: "move",
+    type: "location changed",
+    detail: JSON.stringify({ from: "Binder A -> B", to: "Box 2" }),
+    createdAt: "2026-10-20",
+  };
+  assert.deepEqual(describeEvent(event, []), {
+    title: "Location changed",
+    detail: "Binder A -> B → Box 2",
+  });
+  assert.deepEqual(
+    describeEvent({ ...event, type: "moved", detail: "old -> current" }, [
+      { id: "old", name: "Binder" },
+      { id: "current", name: "Box" },
+    ]),
+    { title: "Location changed", detail: "Binder → Box" },
+  );
 });

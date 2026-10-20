@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { Field, Pagination } from "./ui";
 import type { Collection } from "./types";
 type Row = {
@@ -42,10 +42,29 @@ const fields: [string, string][] = [
 export function TransferPanel({
   collections,
   onImported,
+  owner,
 }: {
   collections: Collection[];
+  owner: string;
   onImported: () => Promise<void>;
 }) {
+  const retryKey = `shoal:import:${owner}`;
+  const [pendingImport, setPendingImport] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(retryKey);
+    } catch {
+      return null;
+    }
+  });
+  function rememberImport(body: string | null) {
+    setPendingImport(body);
+    try {
+      if (body === null) sessionStorage.removeItem(retryKey);
+      else sessionStorage.setItem(retryKey, body);
+    } catch {
+      /* Retry still works in this view when browser storage is unavailable. */
+    }
+  }
   const [collectionId, setCollectionId] = useState(collections[0]?.id ?? ""),
     [format, setFormat] = useState("csv"),
     [content, setContent] = useState(""),
@@ -62,6 +81,7 @@ export function TransferPanel({
     [importedIds, setImportedIds] = useState<string[]>([]);
   function invalidate() {
     setPreview(null);
+    setRequestId(crypto.randomUUID());
     setOffset(0);
     setNotice("");
   }
@@ -107,7 +127,6 @@ export function TransferPanel({
       });
       setPreview(result);
       setColumns(result.columns);
-      setRequestId(crypto.randomUUID());
       setMapping(result.mapping);
       setOffset(0);
     } catch (failure) {
@@ -117,19 +136,32 @@ export function TransferPanel({
     }
   }
   async function commit() {
-    if (!preview) return;
+    if (!pendingImport && !preview) return;
+    const body = pendingImport ?? JSON.stringify({ ...input(), digest: preview!.digest });
+    rememberImport(body);
     setBusy(true);
     setError("");
     try {
       const result = await api<{ imported: number; skipped: number; ids: string[] }>(
         "/api/items/import",
-        { method: "POST", body: JSON.stringify({ ...input(), digest: preview.digest }) },
+        { method: "POST", body },
       );
+      rememberImport(null);
+      setRequestId(crypto.randomUUID());
       setImportedIds(result.ids);
       setNotice(`Imported ${result.imported} items; skipped ${result.skipped} duplicates.`);
       setPreview(null);
       await onImported();
     } catch (failure) {
+      // These responses guarantee the transaction did not commit. Network/5xx
+      // errors retain the exact request so retrying cannot create another batch.
+      if (
+        failure instanceof ApiError &&
+        [400, 403, 404, 409, 413, 415, 422].includes(failure.status)
+      ) {
+        rememberImport(null);
+        setPreview(null);
+      }
       setError(failure instanceof Error ? failure.message : "Import failed");
     } finally {
       setBusy(false);
@@ -181,9 +213,25 @@ export function TransferPanel({
         </p>
       </section>
       <section className="panel compact-form">
-        <fieldset className="panel-controls" disabled={busy}>
+        {pendingImport && (
+          <output className="notice">
+            <p>
+              Confirm the pending import before starting another. Retrying checks the same batch and
+              does not add copies twice.
+            </p>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="button primary" disabled={busy} onClick={() => void commit()}>
+              Retry pending import
+            </button>
+          </output>
+        )}
+        <fieldset className="panel-controls" disabled={busy || Boolean(pendingImport)}>
           <h2>Import item records</h2>
-          {error && (
+          {error && !pendingImport && (
             <p className="error" role="alert">
               {error}
             </p>

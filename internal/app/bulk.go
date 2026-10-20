@@ -35,6 +35,7 @@ func (s *Server) bulkItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	changed := 0
 	seen := map[string]bool{}
 	for _, iid := range input.IDs {
 		if seen[iid] {
@@ -45,10 +46,18 @@ func (s *Server) bulkItems(w http.ResponseWriter, r *http.Request) {
 		var cid, status string
 		var total, remaining int
 		var archived sql.NullString
-		if err = tx.QueryRowContext(r.Context(), `SELECT i.collection_id,i.status,i.quantity,i.remaining_quantity,i.archived_at FROM items i JOIN collections c ON c.id=i.collection_id WHERE i.id=? AND c.owner_id=?`, iid, uid).Scan(&cid, &status, &total, &remaining, &archived); err != nil || archived.Valid {
+		if err = tx.QueryRowContext(r.Context(), `SELECT i.collection_id,i.status,i.quantity,i.remaining_quantity,i.archived_at FROM items i JOIN collections c ON c.id=i.collection_id WHERE i.id=? AND c.owner_id=?`, iid, uid).Scan(&cid, &status, &total, &remaining, &archived); err != nil {
 			fail(w, 404, "selected item not found or archived")
 			return
 		}
+		if archived.Valid {
+			if input.Archive && input.Status == nil && input.LocationID == nil {
+				continue // Archive-only retries and mixed imports are idempotent.
+			}
+			fail(w, 404, "selected item not found or archived")
+			return
+		}
+		changed++
 		if input.LocationID != nil && *input.LocationID != "" {
 			var n int
 			if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM locations WHERE id=? AND collection_id=?`, *input.LocationID, cid).Scan(&n); err != nil || n != 1 {
@@ -105,5 +114,5 @@ func (s *Server) bulkItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "bulk change failed")
 		return
 	}
-	jsonOut(w, 200, map[string]int{"changed": len(input.IDs)})
+	jsonOut(w, 200, map[string]int{"changed": changed})
 }

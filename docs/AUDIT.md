@@ -30,6 +30,34 @@ The Go vulnerability scan reports no affected symbols or imported packages. It a
 
 Browser coverage uses T3 Code's collaborative preview against temporary data: owner setup, collection/item creation, sale loss display, collection pagination above 200 items, search, native modal keyboard behavior, and mobile layout. Backend tests cover archive round trips, injected restore failure, mismatched object hashes, interleaved account/listing writes, and authentication limits.
 
+## Follow-up review — 2026-10-20
+
+The follow-up review addressed defects in the private-use features:
+
+- Archives with thousands of distinct photos could exceed the old 1 MiB manifest
+  limit and fail recovery. Creation and restore now share compatible size/count
+  limits; a 5,000-object archive round trip is covered by a regression test.
+- Item edits and photo uploads now recheck archiving inside their write
+  transactions. Listing photo validation also runs inside the save transaction.
+- Sale reversals reject stock that was changed manually after the sale, preventing
+  inconsistent quantities that later metadata edits would silently recalculate.
+- Duplicate detection handles mixed-SKU rows consistently with existing records.
+  Import undo accepts archived rows and can be retried without adding history.
+- Interrupted item drafts survive browsing unrelated records; replacing one
+  requires explicit discard. Repeated entry from inventory retains its collection.
+- Photo-removal confirmations respect unsaved sales/listings. Late organization
+  saves cannot replace another collection's displayed records or locations.
+- An uncertain import retains its exact request for explicit retry, including
+  after navigation/reload in the same tab when session storage is available.
+- Removing an empty location preserves its readable name in movement history.
+- Updated Vite to 8.3.4 to address the build-tool advisories reported by npm audit.
+  See the [upstream advisory](https://github.com/vitejs/launch-editor/security/advisories/GHSA-r825-w8mm-5pxw).
+
+Go race tests, vet, frontend checks/tests, both builds, and dependency scans pass.
+Interactive desktop/mobile checks used isolated data and included delayed-save
+and lost-response simulations. The database remains at schema 5; no migration
+or archive format change is required for these fixes. Production remains deferred.
+
 ## Useful next steps
 
 The owner deferred release and production work on 2026-10-13 until after private
@@ -41,4 +69,4 @@ history and reversible archiving have since been added. The approved private-use
 2. Automate private full-archive backups to independent storage, with retention and recovery verification. Add an offline export command and capacity preflight so this can run without a browser session.
 3. Test the implemented CSV/JSON interchange against the owner’s real spreadsheets and refine mappings based on that experience.
 4. Generate bounded thumbnails and reusable metadata-stripped export derivatives. Benchmark large collections and concurrent photo/export workloads before adding OCR or provider integrations.
-5. Make the stored activity history visible and add reversible corrections for inventory operations. Validate these workflows with a real collection before expanding sale/trade accounting.
+5. Validate activity history, archiving, and sale reversals with a real collection before expanding sale/trade accounting.

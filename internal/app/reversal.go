@@ -50,7 +50,12 @@ func (s *Server) reverseSale(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
-	if archived.Valid || status == "traded" || remaining+sale.Quantity > total {
+	var sold int
+	if err = tx.QueryRowContext(r.Context(), `SELECT COALESCE(SUM(quantity),0) FROM sales WHERE item_id=? AND NOT EXISTS(SELECT 1 FROM sale_reversals WHERE sale_id=sales.id)`, item.ID).Scan(&sold); err != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	if archived.Valid || status == "traded" || remaining != total-sold || remaining+sale.Quantity > total {
 		fail(w, 409, "item stock or status changed; review it before reversing this sale")
 		return
 	}
