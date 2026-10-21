@@ -2,7 +2,7 @@
 
 ## Current service
 
-Build with Go 1.27.2 or newer and Node 24 or newer using the [root README](../README.md#run-locally). Deploy the Go binary and matching `frontend/dist` directory together. Node is only needed during the build. The service uses Linux file locking; offline restore also requires `renameat2(RENAME_EXCHANGE)` support.
+Build with Go 1.27.3 or newer and Node 24 or newer using the [root README](../README.md#run-locally). Deploy the Go binary and matching `frontend/dist` directory together. Node is only needed during the build. The service uses Linux file locking; offline restore also requires `renameat2(RENAME_EXCHANGE)` support.
 
 The service serves the UI and API at `/`. Set these environment variables:
 

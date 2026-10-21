@@ -64,8 +64,9 @@ or archive format change is required for these fixes. Production remains deferre
   1.89.0, and Oxfmt to 0.74.0. Refreshed SQLite's indirect Go dependencies:
   go-humanize 1.1.0 and go-strftime 1.1.0. Retained libc 1.77.1 to match
   SQLite's generated-code/runtime pair, as required by its upstream guidance.
-  Direct Go dependencies, the Go toolchain requirement, pinned CI actions,
-  TypeScript, and govulncheck were already current.
+  Direct Go dependencies, pinned CI actions, TypeScript, and govulncheck were
+  already current. Updated the Go requirement to 1.27.3 for the October 19
+  crypto/x509 security fix; see the [Go release notes](https://go.dev/doc/devel/release#go1.27.3).
 - Sales and related-copy endpoints now return bounded pages with total counts;
   their drawer sections have Previous/Next controls and explicit read retries.
   This removes the silent 200-record cap, including for reversing older sales.
