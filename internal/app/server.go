@@ -1016,6 +1016,12 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid image")
 		return
 	}
+	// Headers alone do not prove that the pixels can be read. Check dimensions
+	// before decoding so malformed or oversized images never become attachments.
+	if _, _, e = image.Decode(bytes.NewReader(data)); e != nil {
+		fail(w, 400, "invalid image")
+		return
+	}
 	digest := sha256.Sum256(data)
 	hexHash := hex.EncodeToString(digest[:])
 	dir := filepath.Join(s.dataDir, "objects", hexHash[:2], hexHash[2:4])

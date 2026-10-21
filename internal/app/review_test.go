@@ -3,11 +3,78 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http/httptest"
 	"testing"
 )
+
+func TestPhotoUploadRequiresDecodablePixels(t *testing.T) {
+	s, item := historyItem(t)
+	pixels := image.NewRGBA(image.Rect(0, 0, 2, 3))
+	var pngData, jpegData bytes.Buffer
+	if err := png.Encode(&pngData, pixels); err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(&jpegData, pixels, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		data []byte
+		want int
+	}{
+		{"truncated.png", pngData.Bytes()[:33], 400},
+		{"truncated.jpg", jpegData.Bytes()[:jpegData.Len()-10], 400},
+		{"valid.png", pngData.Bytes(), 201},
+		{"valid.jpg", jpegData.Bytes(), 201},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := image.DecodeConfig(bytes.NewReader(test.data)); err != nil {
+				t.Fatalf("fixture must have a valid header: %v", err)
+			}
+			before := len(itemValue(t, s, item.ID).Photos)
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			part, err := form.CreateFormFile("photo", test.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = part.Write(test.data); err != nil {
+				t.Fatal(err)
+			}
+			if err = form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			r := featureRequest("POST", "/", body.Bytes())
+			r.SetPathValue("id", item.ID)
+			r.Header.Set("Content-Type", form.FormDataContentType())
+			w := httptest.NewRecorder()
+			s.upload(w, r)
+			if w.Code != test.want {
+				t.Fatalf("upload: %d %s", w.Code, w.Body.String())
+			}
+			wantPhotos := before
+			if test.want == 201 {
+				wantPhotos++
+				var photo Photo
+				if err := json.Unmarshal(w.Body.Bytes(), &photo); err != nil {
+					t.Fatal(err)
+				}
+				view := callItem(s, s.photo, "GET", "/?view=1", photo.ID, "")
+				if view.Code != 200 {
+					t.Fatalf("accepted photo view: %d %s", view.Code, view.Body.String())
+				}
+			}
+			if len(itemValue(t, s, item.ID).Photos) != wantPhotos {
+				t.Fatal("invalid photo was attached")
+			}
+		})
+	}
+}
 
 func TestItemEditRejectsConcurrentArchive(t *testing.T) {
 	s, item := historyItem(t)

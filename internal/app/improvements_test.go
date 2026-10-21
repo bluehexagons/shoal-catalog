@@ -364,9 +364,11 @@ func TestArchiveCopiesPhotoEditsReversalsAndTemplates(t *testing.T) {
 		t.Fatal(response.Body.String())
 	}
 	response = callItem(target, target.sales, "GET", "/", iid, "")
-	var copied []Sale
-	json.Unmarshal(response.Body.Bytes(), &copied)
-	if len(copied) != 1 || copied[0].ReversalReason != "Canceled" || copied[0].ReversedAt == "" {
+	var copied salesPage
+	if err := json.Unmarshal(response.Body.Bytes(), &copied); err != nil {
+		t.Fatal(err)
+	}
+	if copied.Total != 1 || len(copied.Sales) != 1 || copied.Sales[0].ReversalReason != "Canceled" || copied.Sales[0].ReversedAt == "" {
 		t.Fatal(response.Body.String())
 	}
 }

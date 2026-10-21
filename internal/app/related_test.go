@@ -35,17 +35,12 @@ func TestRelatedCopiesKeepSeparateConditionAndHistory(t *testing.T) {
 	r := featureRequest("GET", "/api/items/"+second.ID+"/related", nil)
 	r.SetPathValue("id", second.ID)
 	s.relatedItems(response, r)
-	var related []Item
-	if err := json.Unmarshal(response.Body.Bytes(), &related); err != nil || response.Code != 200 || len(related) != 2 {
+	var related inventoryPage
+	if err := json.Unmarshal(response.Body.Bytes(), &related); err != nil || response.Code != 200 || related.Total != 1 || len(related.Items) != 1 {
 		t.Fatalf("related copies: %d %s %v", response.Code, response.Body.String(), err)
 	}
-	// Records created in the same second are ordered by random ID, so match by
-	// identity rather than assuming the first copy always appears first.
-	for _, copy := range related {
+	for _, copy := range related.Items {
 		want := first
-		if copy.ID == second.ID {
-			want = second
-		}
 		if copy.ID != want.ID || copy.Details["printRun"] != want.Details["printRun"] || copy.Notes != want.Notes || copy.Condition != want.Condition {
 			t.Fatalf("related copy lost independent details: %+v", copy)
 		}

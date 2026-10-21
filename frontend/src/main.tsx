@@ -16,6 +16,7 @@ import type {
   Listing,
   InventoryPage,
   HistoryPage,
+  SalesPage,
   Sale,
   View,
   ImportResult,
@@ -450,6 +451,110 @@ function ListingPanel({
   );
 }
 
+function RelatedPanel({
+  item,
+  onAdd,
+  onOpen,
+  disabled,
+}: {
+  item: Item;
+  onAdd: () => void;
+  onOpen: (id: string) => void;
+  disabled: boolean;
+}) {
+  const [page, setPage] = useState<InventoryPage | null>(null);
+  const [pageRequest, setPageRequest] = useState({ offset: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    api<InventoryPage>(`/api/items/${item.id}/related?limit=50&offset=${pageRequest.offset}`, {
+      signal: controller.signal,
+    })
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setPage(found);
+          setLoading(false);
+        }
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) {
+          setError(failure.message);
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [item.id, pageRequest]);
+  return (
+    <section className="related-section">
+      <div className="section-head">
+        <h3 className="section-title">
+          <Icon name="copy" size={19} />
+          Copies and variants
+        </h3>
+        <button
+          className="text-button"
+          onClick={onAdd}
+          disabled={disabled || Boolean(item.archivedAt)}
+        >
+          <Icon name="copy" size={16} />
+          Add copy or variant
+        </button>
+      </div>
+      <p className="hint">
+        Shared item details are prefilled. Condition, photos, notes, grade, and inventory fields
+        start fresh.
+      </p>
+      {page?.items.map((copy) => (
+        <button className="related-row" key={copy.id} onClick={() => onOpen(copy.id)}>
+          <span className="inventory-thumb">
+            {copy.photos[0] ? (
+              <img src={copy.photos[0].url} alt="" />
+            ) : (
+              <Icon name={itemIcon(copy.kind)} size={22} />
+            )}
+          </span>
+          <span>
+            <strong>{copy.title}</strong>
+            <small>
+              {[copy.details.printRun, copy.details.edition, copy.details.variant, copy.condition]
+                .filter(Boolean)
+                .join(" · ") || "No variant or condition entered"}
+            </small>
+          </span>
+          <span>{copy.remainingQuantity} in stock</span>
+        </button>
+      ))}
+      {loading && <output className="muted">Loading related items…</output>}
+      {error && (
+        <p className="error" role="alert">
+          {error}{" "}
+          <button
+            className="text-button"
+            onClick={() => {
+              setLoading(true);
+              setError("");
+              setPageRequest((value) => ({ ...value }));
+            }}
+          >
+            Retry related items
+          </button>
+        </p>
+      )}
+      <Pagination
+        page={page}
+        loading={loading}
+        label="Related item pages"
+        onPage={(next) => {
+          setPageRequest({ offset: next });
+          setLoading(true);
+          setError("");
+        }}
+      />
+    </section>
+  );
+}
+
 function SalesPanel({
   item,
   onSaved,
@@ -464,6 +569,10 @@ function SalesPanel({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [sales, setSales] = useState<Sale[]>([]);
+  const [page, setPage] = useState<SalesPage | null>(null);
+  const [pageRequest, setPageRequest] = useState({ offset: 0 });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [gross, setGross] = useState("");
   const [fees, setFees] = useState("");
@@ -477,11 +586,24 @@ function SalesPanel({
 
   useEffect(() => {
     const controller = new AbortController();
-    api<Sale[]>(`/api/items/${item.id}/sales`, { signal: controller.signal })
-      .then((found) => !controller.signal.aborted && setSales(found))
-      .catch((failure) => !controller.signal.aborted && setError(failure.message));
+    api<SalesPage>(`/api/items/${item.id}/sales?limit=50&offset=${pageRequest.offset}`, {
+      signal: controller.signal,
+    })
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setSales(found.sales);
+          setPage(found);
+          setLoading(false);
+        }
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) {
+          setLoadError(failure.message);
+          setLoading(false);
+        }
+      });
     return () => controller.abort();
-  }, [item.id]);
+  }, [item.id, pageRequest]);
 
   const [reversing, setReversing] = useState(""),
     [reason, setReason] = useState("");
@@ -658,6 +780,22 @@ function SalesPanel({
               </div>
             </form>
           )}
+        {loading && <output className="muted">Loading sales…</output>}
+        {loadError && (
+          <p className="error" role="alert">
+            {loadError}{" "}
+            <button
+              className="text-button"
+              onClick={() => {
+                setLoading(true);
+                setLoadError("");
+                setPageRequest((value) => ({ ...value }));
+              }}
+            >
+              Retry sales
+            </button>
+          </p>
+        )}
         {sales.length > 0 && (
           <div className="sales-history">
             <h4>Recorded sales</h4>
@@ -738,6 +876,16 @@ function SalesPanel({
             ))}
           </div>
         )}
+        <Pagination
+          page={page}
+          loading={loading || busy || Boolean(reversing)}
+          label="Sale pages"
+          onPage={(next) => {
+            setPageRequest({ offset: next });
+            setLoading(true);
+            setLoadError("");
+          }}
+        />
       </fieldset>
     </section>
   );
@@ -779,7 +927,6 @@ function App() {
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
-  const [related, setRelated] = useState<Item[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
@@ -816,7 +963,6 @@ function App() {
   const navigationRevision = collectionRequest.current;
 
   const active = collections.find((c) => c.id === activeId) ?? null;
-  const selectedId = selected?.id;
   const owner = account?.userId ?? "";
   const itemDirty = Boolean(editor) && JSON.stringify(draft) !== draftBase;
   const auxiliaryDirty =
@@ -913,14 +1059,6 @@ function App() {
       dialog.close();
     };
   }, [drawerOpen, editor]);
-  useEffect(() => {
-    if (!selectedId || editor) return;
-    const controller = new AbortController();
-    api<Item[]>(`/api/items/${selectedId}/related`, { signal: controller.signal })
-      .then((found) => !controller.signal.aborted && setRelated(found))
-      .catch((failure) => !controller.signal.aborted && setError(failure.message));
-    return () => controller.abort();
-  }, [selectedId, editor]);
   useEffect(() => {
     if (view !== "collection" || !activeId || !session?.authenticated) return;
     const controller = new AbortController();
@@ -1117,7 +1255,6 @@ function App() {
       const item = await api<Item>(`/api/items/${id}`);
       if (selectedRequest.current === request) {
         setSelected(item);
-        setRelated([]);
         if (activeId !== item.collectionId) {
           const places = await api<Location[]>(`/api/collections/${item.collectionId}/locations`);
           if (selectedRequest.current === request) setLocations(places);
@@ -2569,57 +2706,12 @@ function App() {
                         </div>
                       ))}
                   </dl>
-                  <section className="related-section">
-                    <div className="section-head">
-                      <h3 className="section-title">
-                        <Icon name="copy" size={19} />
-                        Copies and variants
-                      </h3>
-                      <button
-                        className="text-button"
-                        onClick={() => requestItemEditor(addRelatedCopy)}
-                        disabled={busy || Boolean(selected.archivedAt)}
-                      >
-                        <Icon name="copy" size={16} />
-                        Add copy or variant
-                      </button>
-                    </div>
-                    <p className="hint">
-                      Shared item details are prefilled. Condition, photos, notes, grade, and
-                      inventory fields start fresh.
-                    </p>
-                    {related
-                      .filter((copy) => copy.id !== selected.id)
-                      .map((copy) => (
-                        <button
-                          className="related-row"
-                          key={copy.id}
-                          onClick={() => openGuardedItem(copy.id)}
-                        >
-                          <span className="inventory-thumb">
-                            {copy.photos[0] ? (
-                              <img src={copy.photos[0].url} alt="" />
-                            ) : (
-                              <Icon name={itemIcon(copy.kind)} size={22} />
-                            )}
-                          </span>
-                          <span>
-                            <strong>{copy.title}</strong>
-                            <small>
-                              {[
-                                copy.details.printRun,
-                                copy.details.edition,
-                                copy.details.variant,
-                                copy.condition,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || "No variant or condition entered"}
-                            </small>
-                          </span>
-                          <span>{copy.remainingQuantity} in stock</span>
-                        </button>
-                      ))}
-                  </section>
+                  <RelatedPanel
+                    item={selected}
+                    disabled={busy}
+                    onAdd={() => requestItemEditor(addRelatedCopy)}
+                    onOpen={openGuardedItem}
+                  />
                   {selected.notes && (
                     <section className="notes">
                       <h3>Notes</h3>
@@ -2682,7 +2774,7 @@ function App() {
                                   ...old,
                                   listingState: state,
                                   askingPriceMinor: price ?? old.askingPriceMinor,
-                                  currency,
+                                  currency: price == null ? old.currency : currency,
                                   status:
                                     state === "posted" && old.status === "owned"
                                       ? "available"

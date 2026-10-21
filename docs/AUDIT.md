@@ -58,6 +58,36 @@ Interactive desktop/mobile checks used isolated data and included delayed-save
 and lost-response simulations. The database remains at schema 5; no migration
 or archive format change is required for these fixes. Production remains deferred.
 
+## Dependency and workflow maintenance — 2026-10-20
+
+- Updated React/React DOM to 19.3.1, the React Vite plugin to 6.1.2, Oxlint to
+  1.89.0, and Oxfmt to 0.74.0. Refreshed SQLite's indirect Go dependencies:
+  go-humanize 1.1.0 and go-strftime 1.1.0. Retained libc 1.77.1 to match
+  SQLite's generated-code/runtime pair, as required by its upstream guidance.
+  Direct Go dependencies, the Go toolchain requirement, pinned CI actions,
+  TypeScript, and govulncheck were already current.
+- Sales and related-copy endpoints now return bounded pages with total counts;
+  their drawer sections have Previous/Next controls and explicit read retries.
+  This removes the silent 200-record cap, including for reversing older sales.
+  Related pages exclude the selected item, archived copies, and other collections.
+- Uploads validate image pixels after checking dimensions, rejecting PNG/JPEG
+  files with intact headers but truncated content before they become attachments.
+- Saving a listing without a price retains the item's currency in the drawer,
+  matching the backend and preventing a later edit from saving a wrong currency.
+
+The private GET endpoints `/api/items/{id}/sales` and
+`/api/items/{id}/related` now return `{sales,total,limit,offset}` and
+`{items,total,limit,offset}` respectively. Both accept `limit` (1–100, default
+50) and `offset` (0–1,000,000), consistent with inventory/history pagination.
+No database migration or archive format change is required.
+
+Verification passed: Go vet/race tests, frontend checks/tests, both builds,
+module verification, and dependency scans. Regression tests cover 205 sales
+and related copies across five pages, reversal of the oldest sale, pagination
+bounds, and truncated/valid JPEG and PNG uploads. Browser checks reached the
+last pages, retried simulated failed reads, and confirmed that a blank-price
+listing with a different currency preserves item amounts and the edit form.
+
 ## Useful next steps
 
 The owner deferred release and production work on 2026-10-13 until after private

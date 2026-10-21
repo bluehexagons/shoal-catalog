@@ -21,8 +21,8 @@ Use a small trial collection before repeating these actions on valuable records.
    packet. Download the original and check that its bytes are unchanged. Remove
    a selected photo and confirm that the listing selection updates. Removing the
    final selected photo changes a ready listing to draft or a posted listing to
-   ended. Removing a photo detaches it from the item; its immutable stored object
-   is retained on disk, while future full archives include only referenced objects.
+   ended. Try an incomplete image file: it should fail before attaching. Removing
+   a photo detaches it from the item; its immutable stored object is retained on disk, while future full archives include only referenced objects.
 2. **Collection and location editing:** use **Manage collection & locations** to
    rename a collection and a location. Check assigned items and their activity
    history. A location used by a current or archived item cannot be removed.
@@ -63,7 +63,8 @@ Use a small trial collection before repeating these actions on valuable records.
    while ended listings stay ended. Repeated reversal requests do not restore stock
    twice. Archived items must be restored before reversing a sale. If stock was manually
    marked sold or traded after the sale, review the item and restore an appropriate
-   inventory status before reversing it; inconsistent stock is rejected.
+   inventory status before reversing it; inconsistent stock is rejected. For long
+   sale histories and copy families, use Previous/Next to reach older entries.
 8. **Browsing and backup:** filter by location or No location; sort by title,
    set/card number, asking price, location, or creation date. Price sorting groups
    currencies rather than converting them, with unknown prices last. Export the

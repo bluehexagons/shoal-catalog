@@ -54,6 +54,7 @@ export type Listing = {
 };
 export type InventoryPage = { items: Item[]; total: number; limit: number; offset: number };
 export type HistoryPage = { events: HistoryEvent[]; total: number; limit: number; offset: number };
+export type SalesPage = { sales: Sale[]; total: number; limit: number; offset: number };
 export type Sale = {
   id: string;
   quantity: number;

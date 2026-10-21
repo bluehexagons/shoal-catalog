@@ -48,6 +48,13 @@ func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 
 const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status,COALESCE((SELECT created_at FROM sale_reversals WHERE sale_id=sales.id),''),COALESCE((SELECT reason FROM sale_reversals WHERE sale_id=sales.id),'') FROM sales`
 
+type salesPage struct {
+	Sales  []Sale `json:"sales"`
+	Total  int    `json:"total"`
+	Limit  int    `json:"limit"`
+	Offset int    `json:"offset"`
+}
+
 func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
 	item, ok := s.ownedItemRecord(r)
 	if !ok || (r.Method != "GET" && item.ArchivedAt != nil) {
@@ -55,26 +62,35 @@ func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
-		rows, err := s.db.QueryContext(r.Context(), saleSelect+` WHERE item_id=? ORDER BY sold_at DESC,id DESC LIMIT 200`, item.ID)
+		limit, offset, err := pageParams(r.URL.Query())
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		page := salesPage{Sales: []Sale{}, Limit: limit, Offset: offset}
+		if err = s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM sales WHERE item_id=?`, item.ID).Scan(&page.Total); err != nil {
+			fail(w, 500, "sales unavailable")
+			return
+		}
+		rows, err := s.db.QueryContext(r.Context(), saleSelect+` WHERE item_id=? ORDER BY sold_at DESC,id DESC LIMIT ? OFFSET ?`, item.ID, limit, offset)
 		if err != nil {
 			fail(w, 500, "sales unavailable")
 			return
 		}
 		defer rows.Close()
-		out := []Sale{}
 		for rows.Next() {
 			sale, scanErr := scanSale(rows)
 			if scanErr != nil {
 				fail(w, 500, "sales unavailable")
 				return
 			}
-			out = append(out, sale)
+			page.Sales = append(page.Sales, sale)
 		}
 		if rows.Err() != nil {
 			fail(w, 500, "sales unavailable")
 			return
 		}
-		jsonOut(w, 200, out)
+		jsonOut(w, 200, page)
 		return
 	}
 	var sale Sale
