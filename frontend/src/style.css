@@ -478,6 +478,10 @@ h3 {
 .page-head p:last-child {
   margin-bottom: 0;
 }
+.page-head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .eyebrow {
   width: fit-content;
   color: var(--page-accent, var(--accent-strong));
@@ -567,6 +571,8 @@ h3 {
   margin-bottom: 1.2rem;
 }
 .collection-card strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 1.12rem;
   margin-bottom: 0.3rem;
 }
@@ -1624,6 +1630,7 @@ body:has(dialog:modal) {
   }
   .page-head {
     align-items: flex-start;
+    flex-wrap: wrap;
     margin-bottom: 2rem;
   }
   .page-head .button {

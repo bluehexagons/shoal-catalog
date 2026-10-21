@@ -74,6 +74,8 @@ or archive format change is required for these fixes. Production remains deferre
   files with intact headers but truncated content before they become attachments.
 - Saving a listing without a price retains the item's currency in the drawer,
   matching the backend and preventing a later edit from saving a wrong currency.
+- Collection headers wrap their action buttons on narrow screens, and long
+  collection names wrap inside headings and overview cards rather than overflowing.
 
 The private GET endpoints `/api/items/{id}/sales` and
 `/api/items/{id}/related` now return `{sales,total,limit,offset}` and
@@ -86,7 +88,8 @@ module verification, and dependency scans. Regression tests cover 205 sales
 and related copies across five pages, reversal of the oldest sale, pagination
 bounds, and truncated/valid JPEG and PNG uploads. Browser checks reached the
 last pages, retried simulated failed reads, and confirmed that a blank-price
-listing with a different currency preserves item amounts and the edit form.
+listing with a different currency preserves item amounts and the edit form. Mobile
+checks at 390 px also covered a 96-character collection name without spaces.
 
 ## Useful next steps
 
