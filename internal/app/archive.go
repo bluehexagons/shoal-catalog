@@ -52,7 +52,7 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "archive unavailable")
 		return
 	}
-	rows, err := snapshot.QueryContext(r.Context(), `SELECT DISTINCT object_hash FROM photos`)
+	rows, err := snapshot.QueryContext(r.Context(), `SELECT object_hash FROM photos UNION SELECT object_hash FROM receipts`)
 	if err != nil {
 		snapshot.Close()
 		fail(w, 500, "archive unavailable")

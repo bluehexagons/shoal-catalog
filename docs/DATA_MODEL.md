@@ -40,8 +40,9 @@ visually distinct copy.
 
 Quantity is a positive integer (exactly one for individuals), except that an
 archived, fully split lot has zero remaining units. A split atomically
-reduces the source quantity and creates child records with a source-item link
-and history event; a fully split source is archived. Split before moving or
+reduces the source remaining stock and creates child records with a source-item
+link and history event. The original source quantity stays unchanged; a fully
+split source is archived. Split before moving or
 disposing of only part of a lot. Splits preserve total quantity and any allocated
 cost; unknown cost remains unknown. Finalizing a transaction updates item status
 and history atomically and is safe to retry without duplicate outcomes. The
@@ -49,8 +50,12 @@ current sale workflow records immutable per-item sales and keeps original
 quantity separate from remaining quantity. A client-supplied sale ID prevents
 duplicate stock consumption on retry. A full sale sets remaining quantity to
 zero and ends the listing; manual sold/traded status can also set remaining
-quantity to zero without creating a sale record. Broader acquisition/trade
-transactions and lot splitting remain future work. The current copy workflow
+quantity to zero without creating a sale record. Purchases now record date,
+source, currency, total, receipts, and item membership.
+Splits retain source history and allocate known cost exactly; the source cost
+becomes the retained share. Current stock is original quantity minus unreversed
+sales and transferred units. Trade transactions remain future work. The current
+copy workflow
 groups related items under a family ID while keeping each copy's condition,
 photos, notes, grade, inventory, and sales separate. A copied draft starts with
 shared identity details; the owner can change print run, edition, and variant
@@ -105,18 +110,24 @@ field preserves existing values and exportability.
 
 The current release keeps immutable originals and builds selected listing photos
 on demand by decoding and re-encoding JPEG/PNG files. This removes camera metadata
-and applies JPEG orientation and manual rotation before packet download. Photo order and cover selection are stored per attachment. Rotated display derivatives are cached under `DATA_DIR/cache/photos/`; this cache is recreatable and excluded from archives. Bounded thumbnails, captions, and media visibility settings remain future work.
+and applies JPEG orientation and manual rotation before packet download. Photo
+order and cover selection are stored per attachment. Display views and browsing
+thumbnails (bounded to 320 pixels) are cached under `DATA_DIR/cache/photos/`;
+this cache is recreatable and excluded from archives.
+Batches attach up to 20 validated originals atomically. Receipt attachments
+support private PDF/JPEG/PNG originals. Captions and media visibility settings
+remain future work.
 
 Original uploads live below `DATA_DIR/objects/` using a SHA-256 content address,
 for example `objects/ab/cd/<sha256>`. The database stores logical media records
 so one byte-identical source image can be used by more than one item while each
 usage retains its own caption, ordering, and context.
 
-Derivatives, such as thumbnails and stripped-EXIF listing copies, live under
-`DATA_DIR/derivatives/` and are recreatable. They are never treated as the
-authoritative original. The initial product supports JPEG, PNG, WebP, HEIC when
-the runtime decoder is available, and PDF attachments; unsupported formats fail
-before an item is changed.
+Display derivatives use the recreatable cache. Metadata-stripped listing copies
+are generated within listing packets on demand. Neither is treated as the
+authoritative original. Item photos support JPEG and PNG; receipts also support
+PDF. Additional formats such as WebP and HEIC remain future work. Unsupported
+formats fail before an item is changed.
 
 Upload processing must:
 

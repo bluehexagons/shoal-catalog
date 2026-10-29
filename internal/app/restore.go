@@ -206,7 +206,11 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 		return errors.New("database foreign keys are invalid")
 	}
 	fk.Close()
-	rows, err := database.Query(`SELECT DISTINCT object_hash FROM photos`)
+	mediaQuery := `SELECT DISTINCT object_hash FROM photos`
+	if version >= 7 {
+		mediaQuery = `SELECT object_hash FROM photos UNION SELECT object_hash FROM receipts`
+	}
+	rows, err := database.Query(mediaQuery)
 	if err != nil {
 		return err
 	}

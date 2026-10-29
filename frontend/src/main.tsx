@@ -21,6 +21,9 @@ import type {
   View,
   ImportResult,
 } from "./types";
+import { Acquisitions } from "./acquisitions";
+import { DuplicateReview } from "./duplicates";
+import { SplitLot } from "./split-lot";
 import { SalesLedger } from "./ledger";
 import { PrintTools } from "./print-sheet";
 import { PhotoEntry } from "./photo-entry";
@@ -426,7 +429,7 @@ function ListingPanel({
                         })
                       }
                     />
-                    <img src={photo.url} alt="" />
+                    <img src={photo.thumbnailUrl ?? photo.url} alt="" />
                     <span>{photo.name}</span>
                   </label>
                 ))
@@ -513,7 +516,7 @@ function RelatedPanel({
         <button className="related-row" key={copy.id} onClick={() => onOpen(copy.id)}>
           <span className="inventory-thumb">
             {copy.photos[0] ? (
-              <img src={copy.photos[0].url} alt="" />
+              <img src={copy.photos[0].thumbnailUrl ?? copy.photos[0].url} alt="" />
             ) : (
               <Icon name={itemIcon(copy.kind)} size={22} />
             )}
@@ -761,12 +764,20 @@ function SalesPanel({
                   type="button"
                   className="text-button"
                   onClick={() =>
-                    setBasis(moneyText(Math.round((item.costMinor! * quantity) / item.quantity)))
+                    setBasis(
+                      moneyText(
+                        Math.round(
+                          (item.costMinor! * quantity) / (item.quantity - item.transferredQuantity),
+                        ),
+                      ),
+                    )
                   }
                 >
                   Use proportional item cost (
                   {moneyLabel(
-                    Math.round((item.costMinor * quantity) / item.quantity),
+                    Math.round(
+                      (item.costMinor * quantity) / (item.quantity - item.transferredQuantity),
+                    ),
                     item.currency,
                   )}
                   )
@@ -930,11 +941,15 @@ function App() {
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
+  const [dataRevision, setDataRevision] = useState(0);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [draftBase, setDraftBase] = useState(() => JSON.stringify(emptyDraft()));
+  const [purchaseIDs, setPurchaseIDs] = useState<string[]>([]);
+  const [purchaseDirty, setPurchaseDirty] = useState(false);
+  const [drawerPurchaseDirty, setDrawerPurchaseDirty] = useState(false);
   const [photoDirty, setPhotoDirty] = useState(false);
   const [listingDirty, setListingDirty] = useState(false),
     [salesDirty, setSalesDirty] = useState(false);
@@ -976,7 +991,13 @@ function App() {
     (view === "account" &&
       !!(accountPassword || nextPassword || (account && nextUsername !== account.username)));
   const guard = useUnsavedGuard(
-    itemDirty || listingDirty || salesDirty || photoDirty || auxiliaryDirty,
+    itemDirty ||
+      listingDirty ||
+      salesDirty ||
+      photoDirty ||
+      purchaseDirty ||
+      drawerPurchaseDirty ||
+      auxiliaryDirty,
     () => {
       if (owner && editor) clearItemRecovery(owner);
       if (owner && selected) clearRecovery(owner, selected.id);
@@ -984,6 +1005,9 @@ function App() {
       setListingDirty(false);
       setSalesDirty(false);
       setOrganizationDirty(false);
+      setPurchaseDirty(false);
+      setDrawerPurchaseDirty(false);
+      setPhotoDirty(false);
       setNewCollectionName("");
       setNewCollectionDescription("");
       setNewLocationName("");
@@ -1176,6 +1200,7 @@ function App() {
     setAllLocations(updatedLocations);
   }
   async function refreshItems(id = activeId) {
+    setDataRevision((r) => r + 1);
     if (view === "inventory") {
       setInventoryLoading(true);
       setInventoryFilters((old) => ({ ...old }));
@@ -1644,6 +1669,26 @@ function App() {
             ))}
           </div>
           <button
+            className={`nav-link nav-inventory${view === "acquisitions" ? " current" : ""}`}
+            onClick={() => {
+              if (!busy)
+                guard.request(() => {
+                  setPurchaseIDs([]);
+                  navigateNow("acquisitions");
+                });
+            }}
+          >
+            <Icon name="package" />
+            <span>Purchases</span>
+          </button>
+          <button
+            className={`nav-link nav-inventory${view === "duplicates" ? " current" : ""}`}
+            onClick={() => navigate("duplicates")}
+          >
+            <Icon name="copy" />
+            <span>Duplicate review</span>
+          </button>
+          <button
             className={`nav-link nav-inventory${view === "ledger" ? " current" : ""}`}
             onClick={() => navigate("ledger")}
           >
@@ -1810,7 +1855,39 @@ function App() {
             )}
           </div>
         )}
-        {view === "ledger" && <SalesLedger onOpen={openGuardedItem} />}
+        {view === "acquisitions" && (
+          <div className="page">
+            <div className="page-head">
+              <div>
+                <p className="eyebrow">Collection records</p>
+                <h1>Acquisitions & receipts</h1>
+                <p className="muted">
+                  Keep purchase provenance and original receipts with your inventory.
+                </p>
+              </div>
+            </div>
+            <Acquisitions
+              key={`purchases-${formRevision}`}
+              onBusyChange={setBusy}
+              refresh={dataRevision}
+              itemIds={purchaseIDs}
+              onOpen={openGuardedItem}
+              onChanged={async () => {
+                await refreshItems();
+              }}
+              onDirtyChange={setPurchaseDirty}
+            />
+          </div>
+        )}
+        {view === "duplicates" && (
+          <DuplicateReview
+            refresh={dataRevision}
+            onOpen={openGuardedItem}
+            collections={collections}
+            locations={allLocations}
+          />
+        )}
+        {view === "ledger" && <SalesLedger refresh={dataRevision} onOpen={openGuardedItem} />}
         {view === "inventory" && (
           <div className="page inventory-page" data-view="inventory">
             <div className="page-head">
@@ -1991,6 +2068,19 @@ function App() {
                 </label>
               )}
             </div>
+            {selectedIDs.length > 0 && (
+              <button
+                className="button secondary"
+                disabled={selectedIDs.length > 200}
+                onClick={() => {
+                  const ids = [...selectedIDs];
+                  navigate("acquisitions");
+                  setPurchaseIDs(ids);
+                }}
+              >
+                Link selection to a purchase
+              </button>
+            )}
             <PrintTools ids={selectedIDs} locations={allLocations} collections={collections} />
             {selectedIDs.length > 0 && (
               <BulkTools
@@ -2679,7 +2769,7 @@ function App() {
                   </div>
                   <dl className="detail-list">
                     <div>
-                      <dt>In stock / total</dt>
+                      <dt>In stock / original quantity</dt>
                       <dd>
                         {selected.remainingQuantity} / {selected.quantity}
                       </dd>
@@ -2721,6 +2811,32 @@ function App() {
                         </div>
                       ))}
                   </dl>
+                  <SplitLot
+                    onBusyChange={setBusy}
+                    item={selected}
+                    disabled={
+                      busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                    }
+                    onOpen={openGuardedItem}
+                    onChanged={async () => {
+                      await openItem(selected.id);
+                      await refreshItems();
+                    }}
+                  />
+                  <Acquisitions
+                    refresh={dataRevision}
+                    disabled={busy || listingDirty || salesDirty || photoDirty}
+                    key={`purchase-${selected.id}-${formRevision}`}
+                    onBusyChange={setBusy}
+                    itemIds={selected.archivedAt ? [] : [selected.id]}
+                    filterItem={selected.id}
+                    onOpen={openGuardedItem}
+                    onDirtyChange={setDrawerPurchaseDirty}
+                    onChanged={async () => {
+                      await openItem(selected.id);
+                      await refreshItems();
+                    }}
+                  />
                   <RelatedPanel
                     item={selected}
                     disabled={busy}
@@ -2750,8 +2866,10 @@ function App() {
                       <PhotoManager
                         item={selected}
                         onBusyChange={setBusy}
-                        unsaved={listingDirty || salesDirty}
-                        disabled={busy || listingDirty || salesDirty}
+                        unsaved={listingDirty || salesDirty || photoDirty || drawerPurchaseDirty}
+                        disabled={
+                          busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                        }
                         onChanged={async () => {
                           await openItem(selected.id);
                           await refreshItems();
@@ -2760,8 +2878,9 @@ function App() {
                     )}
                     {!selected.archivedAt && (
                       <PhotoEntry
+                        key={`photos-${formRevision}`}
                         itemId={selected.id}
-                        disabled={busy || listingDirty || salesDirty}
+                        disabled={busy || listingDirty || salesDirty || drawerPurchaseDirty}
                         onBusyChange={setBusy}
                         onDirtyChange={setPhotoDirty}
                         onChanged={async () => {
@@ -2774,9 +2893,9 @@ function App() {
                   {!selected.archivedAt && (
                     <>
                       <ListingPanel
-                        disabled={salesDirty || busy}
+                        disabled={salesDirty || photoDirty || drawerPurchaseDirty || busy}
                         onBusyChange={setBusy}
-                        key={formRevision}
+                        key={`form-${formRevision}`}
                         recoveryOwner={owner}
                         onDirtyChange={setListingDirty}
                         item={selected}
@@ -2870,9 +2989,9 @@ function App() {
                     collections={collections}
                   />
                   <SalesPanel
-                    disabled={listingDirty || busy}
+                    disabled={listingDirty || photoDirty || drawerPurchaseDirty || busy}
                     onBusyChange={setBusy}
-                    key={formRevision}
+                    key={`sales-${formRevision}`}
                     onDirtyChange={setSalesDirty}
                     item={selected}
                     onSaved={() => {
@@ -2880,7 +2999,11 @@ function App() {
                       void refreshItems().catch((failure) => setError(failure.message));
                     }}
                   />
-                  <HistoryPanel key={historyRevision} itemId={selected.id} locations={locations} />
+                  <HistoryPanel
+                    key={`history-${historyRevision}`}
+                    itemId={selected.id}
+                    locations={locations}
+                  />
                 </div>
               )
             )}

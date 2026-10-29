@@ -16,7 +16,13 @@ type Total = {
   knownResultMinor: number;
 };
 type LedgerPage = SalesPage & { totals: Total[] };
-export function SalesLedger({ onOpen }: { onOpen: (id: string) => void }) {
+export function SalesLedger({
+  onOpen,
+  refresh,
+}: {
+  onOpen: (id: string) => void;
+  refresh: number;
+}) {
   const [filters, setFilters] = useState({ from: "", to: "", channel: "", state: "all" }),
     [offset, setOffset] = useState(0),
     [page, setPage] = useState<LedgerPage | null>(null),
@@ -26,7 +32,7 @@ export function SalesLedger({ onOpen }: { onOpen: (id: string) => void }) {
   useEffect(() => {
     const controller = new AbortController();
     api<LedgerPage>(
-      `/api/sales?${new URLSearchParams({ ...filters, offset: String(offset), refresh: String(revision) })}`,
+      `/api/sales?${new URLSearchParams({ ...filters, offset: String(offset), refresh: `${revision}-${refresh}` })}`,
       {
         signal: controller.signal,
       },
@@ -39,7 +45,7 @@ export function SalesLedger({ onOpen }: { onOpen: (id: string) => void }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [filters, offset, revision]);
+  }, [filters, offset, revision, refresh]);
   function change(key: keyof typeof filters, value: string) {
     setFilters((old) => ({ ...old, [key]: value }));
     setOffset(0);

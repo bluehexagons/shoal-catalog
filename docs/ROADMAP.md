@@ -7,11 +7,11 @@ not a claim that each phase is complete.
 
 ## Current priority: private hands-on use
 
-As of 2026-10-13, release packaging, production deployment, and public-release work
+As of 2026-10-28, release packaging, production deployment, and public-release work
 are deferred until the owner has tested the catalogue and used it with a real
 collection. Prioritize comfortable manual entry, reversible archive actions,
 visible activity history, and fixes from that trial. Photo management, collection/location editing, session draft recovery, entry templates, save-and-add, bulk updates, mapped CSV/JSON interchange, sale reversals, and location/sort browsing are implemented; hands-on validation is the next priority. The release and deployment
-milestones below remain future targets.
+milestones below remain future targets. Batch/front-back photo entry, bounded thumbnails, saved inventory views and missing-data queues, labels/pick lists, a sales ledger, purchase/receipt records, safe lot splitting, and intentional-duplicate review are also implemented.
 
 ## Phase 0: executable contracts
 
@@ -32,7 +32,7 @@ data directory, and can create/validate an empty full archive.
 - Collections, built-in/custom item types, locations, and owned items.
 - Local accounts, collection memberships, session revocation, and owner recovery.
 - Individual and lot tracking modes, quantity-preserving splits, and basic statuses
-  (linked copy creation exists; explicit tracking modes and lot splits remain).
+  (related copies and stock/cost-preserving splits exist; explicit tracking modes remain).
 - Photo/attachment ingest, derivative generation, and authenticated media
   access.
 - Search, filters, SQLite FTS, and basic activity timeline (paginated item history
@@ -68,8 +68,8 @@ adapter.
   (one draft per item and metadata-stripped packet are implemented).
 - Acquisition, sale, trade, costs/fees, and realized outcome history (per-item
   sale history with gross, fees, shipping, optional cost basis, and audited reversals exists;
-  acquisition and trade records remain).
-- Print-friendly location/pick lists.
+  purchase records, receipts, and a collection-wide sales ledger exist; trade records remain).
+- Print-friendly item/location QR labels and location-grouped pick lists (implemented).
 
 **Exit condition:** a user can prepare a card for a marketplace or in-person
 sale, retain its private history, and record the eventual outcome without a

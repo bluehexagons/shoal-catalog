@@ -15,6 +15,8 @@ export type Item = {
   id: string;
   collectionId: string;
   familyId: string;
+  sourceItemId: string;
+  transferredQuantity: number;
   title: string;
   kind: string;
   condition: string;
@@ -80,7 +82,17 @@ export type Sale = {
   reversalReason: string;
   notes: string;
 };
-export type View = "overview" | "inventory" | "collection" | "account" | "transfer" | "ledger";
+export type View =
+  | "overview"
+  | "inventory"
+  | "collection"
+  | "account"
+  | "transfer"
+  | "ledger"
+  | "acquisitions"
+  | "duplicates"
+  | "acquisitions"
+  | "duplicates";
 export type ImportResult = {
   collections: number;
   items: number;

@@ -72,7 +72,12 @@ func (s *Server) bulkItems(w http.ResponseWriter, r *http.Request) {
 				fail(w, 500, "database error")
 				return
 			}
-			remaining = total - sold
+			var transferred int
+			if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM item_splits WHERE source_id=?`, iid).Scan(&transferred); err != nil {
+				fail(w, 500, "database error")
+				return
+			}
+			remaining = total - sold - transferred
 			if status == "sold" || status == "traded" {
 				remaining = 0
 			} else if remaining <= 0 {

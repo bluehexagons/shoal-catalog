@@ -112,7 +112,7 @@ func TestLedgerCurrencyTotalsReversalsDatesAndCSV(t *testing.T) {
 		t.Fatalf("totals: %+v", usd)
 	}
 	csv := improvementCall(t, s, s.ledger, "GET", "/?to=2026-10-28&format=csv", nil, 200).Body.String()
-	if !strings.Contains(csv, "'=market") || !strings.Contains(csv, "reversed") || strings.Contains(csv, "future") {
+	if !strings.Contains(csv, ",-15,reversed,") || !strings.Contains(csv, "'=market") || !strings.Contains(csv, "reversed") || strings.Contains(csv, "future") {
 		t.Fatal(csv)
 	}
 	improvementCall(t, s, s.ledger, "GET", "/?from=2026-02-30", nil, 400)

@@ -55,7 +55,12 @@ func (s *Server) reverseSale(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
-	if archived.Valid || status == "traded" || remaining != total-sold || remaining+sale.Quantity > total {
+	var transferred int
+	if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM item_splits WHERE source_id=?`, item.ID).Scan(&transferred); err != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	if archived.Valid || status == "traded" || remaining != total-sold-transferred || remaining+sale.Quantity > total-transferred {
 		fail(w, 409, "item stock or status changed; review it before reversing this sale")
 		return
 	}

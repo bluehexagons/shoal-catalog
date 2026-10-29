@@ -42,9 +42,8 @@ func ledgerQuery(p url.Values, uid string) (string, []any, error) {
 		args = append(args, from)
 	}
 	if to != "" {
-		end, _ := time.Parse("2006-01-02", to)
-		where += ` AND sold_at<?`
-		args = append(args, end.AddDate(0, 0, 1).Format("2006-01-02"))
+		where += ` AND substr(sold_at,1,10)<=?`
+		args = append(args, to)
 	}
 	if channel != "" {
 		where += ` AND channel=? COLLATE NOCASE`
@@ -99,8 +98,8 @@ func (s *Server) ledger(w http.ResponseWriter, r *http.Request) {
 				state = "reversed"
 			}
 			values := []string{sale.ID, sale.ItemID, sale.ItemTitle, sale.SKU, sale.SoldAt, sale.Channel, sale.Currency, strconv.Itoa(sale.Quantity), strconv.FormatInt(sale.GrossMinor, 10), strconv.FormatInt(sale.FeesMinor, 10), strconv.FormatInt(sale.ShippingMinor, 10), strconv.FormatInt(sale.NetMinor, 10), minorCSV(sale.CostBasis), minorCSV(sale.ResultMinor), state, sale.ReversedAt, sale.ReversalReason, sale.Notes}
-			for i, v := range values {
-				values[i] = spreadsheetSafe(v)
+			for _, i := range []int{2, 3, 5, 16, 17} {
+				values[i] = spreadsheetSafe(values[i])
 			}
 			if out.Write(values) != nil {
 				return

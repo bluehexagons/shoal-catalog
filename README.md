@@ -41,7 +41,7 @@ Each item's drawer includes a paginated **Activity history** with additions,
 edits, location moves, photo uploads, listing changes, sales, archives, and
 restores. History is retained in full archives and archive imports.
 
-The Account & preferences screen offers username and password changes, light/dark/auto themes, archive download, and archive import. Import validates a Shoal Catalog ZIP and adds its collections, items, history, and photos to the current account. It does not replace the current account or records; importing the same archive twice adds duplicates. Uploads are limited to 1 GB and 4 GB expanded. An archive contains a consistent SQLite snapshot and every referenced original photo. Keep it private because it contains password hashes.
+The Account & preferences screen offers username and password changes, light/dark/auto themes, archive download, and archive import. Import validates a Shoal Catalog ZIP and adds its collections, items, history, and photos to the current account. It does not replace the current account or records; importing the same archive twice adds duplicates. Uploads are limited to 1 GB and 4 GB expanded. An archive contains a consistent SQLite snapshot and every referenced original photo and receipt. Keep it private because it contains password hashes.
 
 To replace all data from an archive instead, stop the service and run:
 
@@ -73,7 +73,7 @@ Item forms support reusable entry templates and **Save and add another**. Select
 
 ## Current scope
 
-The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, bounded thumbnails, marketplace publishing, and broader acquisition/trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, marketplace publishing, and trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
 
 ### Photo batches and saved views
 
@@ -104,3 +104,41 @@ as CSV with integer minor-unit amounts. Currency totals exclude reversed sales.
 Unknown costs remain blank in CSV and visibly unknown in the ledger; the result
 subtotal covers only sales with recorded cost basis. Original reversed amounts
 and reasons stay visible for review.
+
+
+### Purchases, lot splitting, and duplicate review
+
+Use **Purchases** to record a date, source/seller, currency, optional total, and
+private notes. Attach original PDF/JPEG/PNG receipts (up to 10 MB each). Select
+up to 200 inventory records and choose **Link selection to a purchase** to create
+one purchase for the selection or link it to an existing purchase. Each item
+belongs to at most one purchase. Item drawers show their purchase records.
+
+Optional cost allocation distributes a purchase total by original item quantity,
+keeping the exact total in minor units. Allocation requires matching currencies,
+unknown existing costs, and source records that have not already been split.
+Without allocation, purchase totals and item costs remain independently recorded.
+Purchase records are immutable; additional items and receipts can be attached.
+
+**Split interchangeable lot** in the item drawer creates up to 200 individual
+copies at once. Available stock transfers to the copies, while original quantity,
+photos, sales, and history stay on the source. Related copies link back to the
+source and inherit its purchase link, identity, condition, notes, and location.
+Each new copy has quantity one and starts without photos, SKU, asking price, or
+listing. Known cost is allocated proportionally, with rounding cents retained
+exactly; unknown cost stays unknown. A fully split source is archived and its
+history remains accessible. Splitting ends ready/posted source listings. Failed
+responses can be retried with the same request without duplicating purchases or
+split copies; the retry is retained while the form remains open.
+
+**Duplicate review** compares current records within each collection using title
+and type, SKU, or set/card number. Review photos and details side by side, then
+mark intentional physical copies. Those pairs leave the review queue and can be
+returned using **Intentional copies**. Related families already represent known
+copies and are excluded. Open a record to edit or archive a mistaken duplicate;
+review decisions never merge or delete records automatically.
+
+Full archives preserve receipts, purchases, split links, duplicate decisions, and
+saved views. Archive import remaps their references and gives imported saved
+views distinct names. CSV/JSON inventory interchange remains a record export;
+use a full archive to preserve provenance and transaction history.

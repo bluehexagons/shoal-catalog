@@ -6,9 +6,9 @@ and release packaging remain deferred until the owner has used and tested the ap
 ## Updating an existing local installation
 
 Download a full archive before starting the updated service. The service migrates
-SQLite from schema 4 to schema 5 automatically, preserving existing records and
+SQLite through schema 7 automatically, preserving existing records and
 photo cover order. Use matching frontend assets and backend code. Earlier binaries
-cannot open schema 5; rolling back requires the pre-update archive and the older
+cannot open schema 7; rolling back requires the pre-update archive and the older
 binary. No archive format change is required, and older archives can still be
 imported or restored with the updated service.
 
@@ -120,3 +120,44 @@ Backup regression coverage includes generating and restoring an archive with 5,0
 distinct photo objects and a manifest larger than 1 MiB. Archive creation and CLI
 restore share limits of 100,000 ZIP entries, 100 GB expanded data, and a 32 MiB
 manifest. Web archive import retains its smaller 1 GB upload / 4 GB expanded limits.
+
+
+## Cataloguing tools added in schema 6–7
+
+- Upload a front/back batch, then include an invalid image in another batch and
+  confirm that none of that batch attaches. Download an original and compare
+  bytes. Thumbnail requests stay within 320×320 and apply orientation/rotation.
+- Save a filtered inventory view and revisit it after signing in again. Check the
+  missing-photo, missing-price, and missing-location queues independently.
+- Select records across pages and print item/location labels and a location
+  checklist. Check QR deep links after signing out/in. Verify paper dimensions,
+  printer margins, and scanner readability on the actual printer separately.
+- Record sales in different currencies, one with unknown cost, then reverse a
+  sale. Check inclusive UTC date/channel filters, currency subtotals, reversal
+  labels, and filtered CSV (unknown costs blank, signed minor-unit results).
+- Record a purchase for multiple items with unknown costs and allocate an odd
+  number of cents. Verify the allocated sum. Upload/download a PDF receipt.
+  Existing item costs cannot be overwritten by the allocation action.
+- Split a partial lot and a full lot, including one with prior sales. Check
+  remaining stock, original quantity, source links, inherited purchase links,
+  allocated costs, archive status, and ended listings. Retry the same request;
+  no new copies should appear. Edits, bulk status changes, and sale reversals
+  must not recreate transferred stock. Unknown costs remain unknown.
+- Compare likely duplicate pairs, mark intentional copies, switch queues, and
+  undo the decision. Related families do not appear as unreviewed duplicates.
+- Export/import a full archive and check receipts, purchase membership, split
+  provenance, intentional-copy decisions, and saved filters with remapped IDs.
+
+Schema 6 stores owner-scoped saved views. Schema 7 adds acquisitions, purchase
+membership, receipt objects, split provenance/retry records, and duplicate
+review decisions. Photos and receipts share immutable content-addressed object
+storage. Generated previews remain outside archives. Add-copy archive imports
+retain domain records but start fresh request identities for imported operations.
+
+Automated regression tests cover these storage and calculation invariants,
+legacy migrations, authorization boundaries, and archive round trips. A managed
+Chromium pass against an isolated loopback fixture checked the main workflows at
+1280px and 390px widths, native print sheets and print media, original receipt
+attachments, 320px photo derivatives, draft protection, and absence of console
+errors. Physical printing, QR scanning, and phone camera capture still need
+checks on the owner's devices.

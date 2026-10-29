@@ -5,6 +5,9 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
     created: "Item added",
     updated: "Item details updated",
     archived: "Item archived",
+    "lot split": "Lot split into copies",
+    "split from lot": "Created from a lot",
+    "purchase linked": "Linked to a purchase",
     restored: "Item restored",
     sold: "Sale recorded",
     "photo added": "Photo added",
@@ -43,6 +46,7 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
       event.type === "created" ||
       event.type === "updated" ||
       [
+        "lot split",
         "photo added",
         "photo removed",
         "photos arranged",

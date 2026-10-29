@@ -29,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 6
+const schemaVersion = 7
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -46,6 +46,8 @@ type authFailure struct {
 	Until time.Time
 }
 type Item struct {
+	SourceItemID string            `json:"sourceItemId"`
+	Transferred  int               `json:"transferredQuantity"`
 	ID           string            `json:"id"`
 	CollectionID string            `json:"collectionId"`
 	FamilyID     string            `json:"familyId"`
@@ -168,6 +170,16 @@ func Run() error {
 	mux.HandleFunc("GET /api/views", s.auth(s.savedViews))
 	mux.HandleFunc("POST /api/views", s.auth(s.savedViews))
 	mux.HandleFunc("DELETE /api/views/{id}", s.auth(s.deleteView))
+	mux.HandleFunc("GET /api/acquisitions", s.auth(s.acquisitions))
+	mux.HandleFunc("POST /api/acquisitions", s.auth(s.acquisitions))
+	mux.HandleFunc("GET /api/acquisitions/{id}", s.auth(s.acquisition))
+	mux.HandleFunc("POST /api/acquisitions/{id}/items", s.auth(s.linkAcquisitionItems))
+	mux.HandleFunc("POST /api/acquisitions/{id}/receipts", s.auth(s.uploadReceipt))
+	mux.HandleFunc("GET /api/receipts/{id}", s.auth(s.receipt))
+	mux.HandleFunc("POST /api/items/{id}/split", s.auth(s.splitLot))
+	mux.HandleFunc("GET /api/duplicates", s.auth(s.duplicates))
+	mux.HandleFunc("POST /api/duplicates/intentional", s.auth(s.intentionalCopies))
+	mux.HandleFunc("DELETE /api/duplicates/intentional", s.auth(s.intentionalCopies))
 	mux.HandleFunc("GET /api/sales", s.auth(s.ledger))
 	mux.HandleFunc("POST /api/print", s.auth(s.printItems))
 	mux.HandleFunc("GET /api/items/{id}/qr", s.auth(s.qrCode))
@@ -320,7 +332,12 @@ func migrate(db *sql.DB) error {
 	}
 	if version < 6 {
 		_, err := db.Exec(`CREATE TABLE IF NOT EXISTS saved_views(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, filters TEXT NOT NULL, UNIQUE(owner_id,name)); PRAGMA user_version=6;`)
-		return err
+		if err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		return migrateCatalogTools(db)
 	}
 	return nil
 }
@@ -704,7 +721,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	var photoID, detailsJSON string
 	var rotation int
 	var asking, cost sql.NullInt64
-	e := row.Scan(&i.ID, &i.CollectionID, &i.FamilyID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.Remaining, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState, &i.ArchivedAt, &rotation)
+	e := row.Scan(&i.ID, &i.CollectionID, &i.FamilyID, &i.Title, &i.Kind, &i.Condition, &i.Status, &i.LocationID, &i.Notes, &i.Quantity, &i.Remaining, &i.CreatedAt, &photoID, &detailsJSON, &i.SKU, &asking, &cost, &i.Currency, &i.ListingState, &i.ArchivedAt, &rotation, &i.SourceItemID, &i.Transferred)
 	if asking.Valid {
 		i.AskingPrice = &asking.Int64
 	}
@@ -724,7 +741,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	return i, e
 }
 
-const itemSelect = `SELECT id,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,COALESCE(location_id,''),notes,quantity,remaining_quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.sort_order,p.id LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),''),archived_at,COALESCE((SELECT p.rotation FROM photos p WHERE p.item_id=items.id ORDER BY p.sort_order,p.id LIMIT 1),0) FROM items`
+const itemSelect = `SELECT id,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,COALESCE(location_id,''),notes,quantity,remaining_quantity,created_at,COALESCE((SELECT p.id FROM photos p WHERE p.item_id=items.id ORDER BY p.sort_order,p.id LIMIT 1),''),details_json,sku,asking_price_minor,cost_minor,currency,COALESCE((SELECT l.state FROM listings l WHERE l.item_id=items.id),''),archived_at,COALESCE((SELECT p.rotation FROM photos p WHERE p.item_id=items.id ORDER BY p.sort_order,p.id LIMIT 1),0),COALESCE((SELECT source_id FROM item_splits WHERE child_id=items.id),''),(SELECT count(*) FROM item_splits WHERE source_id=items.id) FROM items`
 
 func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("id")
@@ -943,11 +960,16 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "database error")
 			return
 		}
-		if i.Quantity < soldUnits {
-			fail(w, 400, "quantity cannot be less than recorded sales")
+		var transferred int
+		if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM item_splits WHERE source_id=?`, iid).Scan(&transferred); e != nil {
+			fail(w, 500, "database error")
 			return
 		}
-		remaining := i.Quantity - soldUnits
+		if i.Quantity < soldUnits+transferred {
+			fail(w, 400, "quantity cannot be less than recorded sales and split units")
+			return
+		}
+		remaining := i.Quantity - soldUnits - transferred
 		if i.Status == "sold" || i.Status == "traded" {
 			remaining = 0
 		} else if remaining == 0 {

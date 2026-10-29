@@ -382,6 +382,10 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	if err != nil {
 		return result, err
 	}
+	purchases, err := s.mergeCatalogTools(ctx, source, tx, ownerID, loaded, collections, locations, items)
+	if err != nil {
+		return result, err
+	}
 	rows, err = source.QueryContext(ctx, `SELECT item_id,type,detail,created_at FROM events ORDER BY created_at,rowid`)
 	if err != nil {
 		return result, err
@@ -395,6 +399,12 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		if !ok {
 			err = errors.New("archive event has no item")
 			break
+		}
+		if eventType == "split from lot" {
+			detail = items[detail]
+		}
+		if eventType == "purchase linked" {
+			detail = purchases[detail]
 		}
 		if eventType == "moved" {
 			if from, to, found := strings.Cut(detail, " -> "); found {
