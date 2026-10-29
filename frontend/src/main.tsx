@@ -21,6 +21,8 @@ import type {
   View,
   ImportResult,
 } from "./types";
+import { SalesLedger } from "./ledger";
+import { PrintTools } from "./print-sheet";
 import { PhotoEntry } from "./photo-entry";
 import { SavedViews, defaultFilters } from "./saved-views";
 import { PhotoManager } from "./photo-manager";
@@ -904,10 +906,15 @@ const sortOptions = [
 ];
 
 function App() {
+  const deepLinkHandled = useRef(false);
+  const deepLinkOpen = useRef(openItem);
+  deepLinkOpen.current = openItem;
   const [session, setSession] = useState<Session | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(() =>
+    new URLSearchParams(window.location.search).has("location") ? "inventory" : "overview",
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [collectionPage, setCollectionPage] = useState<InventoryPage | null>(null);
@@ -915,7 +922,10 @@ function App() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [inventoryFilters, setInventoryFilters] = useState(defaultFilters);
+  const [inventoryFilters, setInventoryFilters] = useState(() => ({
+    ...defaultFilters,
+    location: new URLSearchParams(window.location.search).get("location") ?? "",
+  }));
   const [inventoryOffset, setInventoryOffset] = useState(0);
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
@@ -1028,6 +1038,12 @@ function App() {
         setRecoveredDraft(readDraft(value.userId));
       })
       .catch((e) => setError(e.message));
+  }, [session?.authenticated]);
+  useEffect(() => {
+    if (!session?.authenticated || deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("item")) void deepLinkOpen.current(params.get("item")!);
   }, [session?.authenticated]);
   useEffect(() => {
     document.documentElement.dataset.theme = account?.theme ?? "auto";
@@ -1628,6 +1644,13 @@ function App() {
             ))}
           </div>
           <button
+            className={`nav-link nav-inventory${view === "ledger" ? " current" : ""}`}
+            onClick={() => navigate("ledger")}
+          >
+            <Icon name="sale" />
+            <span>Sales ledger</span>
+          </button>
+          <button
             className={`nav-link nav-inventory${view === "transfer" ? " current" : ""}`}
             onClick={() => navigate("transfer")}
           >
@@ -1787,6 +1810,7 @@ function App() {
             )}
           </div>
         )}
+        {view === "ledger" && <SalesLedger onOpen={openGuardedItem} />}
         {view === "inventory" && (
           <div className="page inventory-page" data-view="inventory">
             <div className="page-head">
@@ -1967,6 +1991,7 @@ function App() {
                 </label>
               )}
             </div>
+            <PrintTools ids={selectedIDs} locations={allLocations} collections={collections} />
             {selectedIDs.length > 0 && (
               <BulkTools
                 ids={selectedIDs}
@@ -2839,6 +2864,11 @@ function App() {
                       )}
                     </>
                   )}
+                  <PrintTools
+                    ids={[selected.id]}
+                    locations={allLocations}
+                    collections={collections}
+                  />
                   <SalesPanel
                     disabled={listingDirty || busy}
                     onBusyChange={setBusy}

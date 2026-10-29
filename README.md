@@ -86,3 +86,21 @@ photos together after validation. Browsing uses cached thumbnails bounded to
 Inventory includes saved filter views and work queues for missing photos,
 asking prices, or storage locations. Saved views belong to the signed-in owner
 and retain search, sorting, and all inventory filters across devices.
+
+### Printing and the sales ledger
+
+Select up to 200 inventory records and choose **Prepare labels / pick list**.
+Print item labels (title, SKU or ID, location, authenticated QR link), labels
+for their assigned locations, or a checklist grouped by collection and location.
+Label width and minimum height are configurable in millimetres; choose matching
+paper and margins in the browser print dialog and print at 100% scale. Item
+drawers also offer printing. Set `PUBLIC_URL` to your reachable HTTPS origin
+before printing QR codes for use on another device. QR codes grant no access;
+scanning one still requires signing in.
+
+**Sales ledger** includes sales from current and archived records. Filter by
+inclusive UTC dates, channel, or reversal state, and export the filtered ledger
+as CSV with integer minor-unit amounts. Currency totals exclude reversed sales.
+Unknown costs remain blank in CSV and visibly unknown in the ledger; the result
+subtotal covers only sales with recorded cost basis. Original reversed amounts
+and reasons stay visible for review.

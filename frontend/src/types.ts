@@ -62,6 +62,9 @@ export type InventoryPage = { items: Item[]; total: number; limit: number; offse
 export type HistoryPage = { events: HistoryEvent[]; total: number; limit: number; offset: number };
 export type SalesPage = { sales: Sale[]; total: number; limit: number; offset: number };
 export type Sale = {
+  itemId: string;
+  itemTitle: string;
+  sku: string;
   id: string;
   quantity: number;
   grossMinor: number;
@@ -77,7 +80,7 @@ export type Sale = {
   reversalReason: string;
   notes: string;
 };
-export type View = "overview" | "inventory" | "collection" | "account" | "transfer";
+export type View = "overview" | "inventory" | "collection" | "account" | "transfer" | "ledger";
 export type ImportResult = {
   collections: number;
   items: number;

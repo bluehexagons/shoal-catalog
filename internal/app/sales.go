@@ -11,6 +11,8 @@ import (
 // A sale is a private, immutable record. Its ID is supplied by the client so
 // retrying a request after a lost response cannot consume stock twice.
 type Sale struct {
+	ItemTitle      string `json:"itemTitle"`
+	SKU            string `json:"sku"`
 	ID             string `json:"id"`
 	ItemID         string `json:"itemId"`
 	Quantity       int    `json:"quantity"`
@@ -33,7 +35,7 @@ type Sale struct {
 func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 	var sale Sale
 	var basis sql.NullInt64
-	err := row.Scan(&sale.ID, &sale.ItemID, &sale.Quantity, &sale.GrossMinor, &sale.FeesMinor, &sale.ShippingMinor, &basis, &sale.Currency, &sale.Channel, &sale.SoldAt, &sale.Notes, &sale.CreatedAt, &sale.PriorStatus, &sale.ReversedAt, &sale.ReversalReason)
+	err := row.Scan(&sale.ID, &sale.ItemID, &sale.Quantity, &sale.GrossMinor, &sale.FeesMinor, &sale.ShippingMinor, &basis, &sale.Currency, &sale.Channel, &sale.SoldAt, &sale.Notes, &sale.CreatedAt, &sale.PriorStatus, &sale.ReversedAt, &sale.ReversalReason, &sale.ItemTitle, &sale.SKU)
 	if err != nil {
 		return sale, err
 	}
@@ -46,7 +48,7 @@ func scanSale(row interface{ Scan(...any) error }) (Sale, error) {
 	return sale, nil
 }
 
-const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status,COALESCE((SELECT created_at FROM sale_reversals WHERE sale_id=sales.id),''),COALESCE((SELECT reason FROM sale_reversals WHERE sale_id=sales.id),'') FROM sales`
+const saleSelect = `SELECT id,item_id,quantity,gross_minor,fees_minor,shipping_minor,cost_basis_minor,currency,channel,sold_at,notes,created_at,prior_status,COALESCE((SELECT created_at FROM sale_reversals WHERE sale_id=sales.id),''),COALESCE((SELECT reason FROM sale_reversals WHERE sale_id=sales.id),''),COALESCE((SELECT title FROM items WHERE items.id=sales.item_id),''),COALESCE((SELECT sku FROM items WHERE items.id=sales.item_id),'') FROM sales`
 
 type salesPage struct {
 	Sales  []Sale `json:"sales"`
