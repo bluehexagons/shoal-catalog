@@ -47,6 +47,17 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
  AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)
  AND (?='' OR (?='none' AND location_id IS NULL) OR location_id=?)`
 	args := []any{uid, collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, pattern, pattern, listing, listing, location, location, location}
+	switch params.Get("missing") {
+	case "":
+	case "photos":
+		where += ` AND NOT EXISTS(SELECT 1 FROM photos WHERE item_id=items.id)`
+	case "price":
+		where += ` AND asking_price_minor IS NULL`
+	case "location":
+		where += ` AND location_id IS NULL`
+	default:
+		return "", nil, "", fmt.Errorf("invalid work queue")
+	}
 	sorts := map[string]string{
 		"": "created_at DESC,id DESC", "newest": "created_at DESC,id DESC", "oldest": "created_at,id",
 		"title":      "title COLLATE NOCASE,id",

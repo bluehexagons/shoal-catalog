@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"image/png"
 	"net/http"
@@ -14,11 +15,12 @@ import (
 )
 
 func photoURL(pid string, rotation int) string {
-	if rotation == 0 {
-		return "/api/photos/" + pid
-	}
 	return fmt.Sprintf("/api/photos/%s?view=1&r=%d", pid, rotation)
 }
+func thumbnailURL(pid string, rotation int) string {
+	return fmt.Sprintf("/api/photos/%s?thumb=1&r=%d", pid, rotation)
+}
+
 func rotatePhoto(pixels image.Image, rotation int) image.Image {
 	switch rotation {
 	case 90:
@@ -31,6 +33,10 @@ func rotatePhoto(pixels image.Image, rotation int) image.Image {
 	return pixels
 }
 func (s *Server) photoView(sourcePath, h, kind string, rotation int) (string, error) {
+	return s.photoViewSize(sourcePath, h, kind, rotation, false)
+}
+
+func (s *Server) photoViewSize(sourcePath, h, kind string, rotation int, thumbnail bool) (string, error) {
 	s.photoMu.Lock()
 	defer s.photoMu.Unlock()
 	ext := ".jpg"
@@ -38,7 +44,11 @@ func (s *Server) photoView(sourcePath, h, kind string, rotation int) (string, er
 		ext = ".png"
 	}
 	dir := filepath.Join(s.dataDir, "cache", "photos")
-	dst := filepath.Join(dir, fmt.Sprintf("%s-%d-v1%s", h, rotation, ext))
+	size := "full"
+	if thumbnail {
+		size = "320"
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("%s-%d-%s-v2%s", h, rotation, size, ext))
 	if _, err := os.Stat(dst); err == nil {
 		return dst, nil
 	}
@@ -62,6 +72,9 @@ func (s *Server) photoView(sourcePath, h, kind string, rotation int) (string, er
 		return "", err
 	}
 	pixels = rotatePhoto(orientImage(pixels, orientation), rotation)
+	if thumbnail {
+		pixels = smallPhoto(pixels)
+	}
 	output, err := os.CreateTemp(dir, ".view-*")
 	if err != nil {
 		return "", err
@@ -255,4 +268,41 @@ func (s *Server) removePhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// Box averaging keeps previews bounded without changing the immutable original.
+func smallPhoto(src image.Image) image.Image {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 320 && h <= 320 {
+		return src
+	}
+	nw, nh := 320, h*320/w
+	if h > w {
+		nh, nw = 320, w*320/h
+	}
+	if nw < 1 {
+		nw = 1
+	}
+	if nh < 1 {
+		nh = 1
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, nw, nh))
+	for y := 0; y < nh; y++ {
+		for x := 0; x < nw; x++ {
+			var r, g, bl, a, n uint64
+			for sy := y * h / nh; sy < (y+1)*h/nh; sy++ {
+				for sx := x * w / nw; sx < (x+1)*w/nw; sx++ {
+					c := color.NRGBAModel.Convert(src.At(b.Min.X+sx, b.Min.Y+sy)).(color.NRGBA)
+					r += uint64(c.R)
+					g += uint64(c.G)
+					bl += uint64(c.B)
+					a += uint64(c.A)
+					n++
+				}
+			}
+			dst.SetNRGBA(x, y, color.NRGBA{uint8(r / n), uint8(g / n), uint8(bl / n), uint8(a / n)})
+		}
+	}
+	return dst
 }

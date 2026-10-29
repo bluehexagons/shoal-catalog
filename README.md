@@ -74,3 +74,15 @@ Item forms support reusable entry templates and **Save and add another**. Select
 ## Current scope
 
 The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, bounded thumbnails, marketplace publishing, and broader acquisition/trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+
+### Photo batches and saved views
+
+In an item's Photos section, choose several JPEG/PNG files or use the phone's
+front/back capture controls, review the pending photos, then upload the batch.
+A batch contains up to 20 photos (10 MB each, 100 MB total) and attaches all
+photos together after validation. Browsing uses cached thumbnails bounded to
+320 pixels; original downloads retain the uploaded bytes.
+
+Inventory includes saved filter views and work queues for missing photos,
+asking prices, or storage locations. Saved views belong to the signed-in owner
+and retain search, sorting, and all inventory filters across devices.

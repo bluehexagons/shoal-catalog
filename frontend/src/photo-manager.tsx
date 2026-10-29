@@ -65,7 +65,7 @@ export function PhotoManager({
       {item.photos.map((photo, index) => (
         <div key={photo.id} className="managed-photo">
           <div className="photo-row">
-            <img src={photo.url} alt="" />
+            <img src={photo.thumbnailUrl ?? photo.url} alt="" />
             <span>
               {photo.name}
               {index === 0 && <small>Cover photo</small>}

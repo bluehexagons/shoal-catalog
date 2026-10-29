@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -31,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 5
+const schemaVersion = 6
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -70,10 +68,11 @@ type Item struct {
 	ArchivedAt   *string           `json:"archivedAt"`
 }
 type Photo struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Rotation int    `json:"rotation"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	Rotation     int    `json:"rotation"`
+	ThumbnailURL string `json:"thumbnailUrl"`
 }
 type Collection struct {
 	ID          string `json:"id"`
@@ -166,6 +165,9 @@ func Run() error {
 	mux.HandleFunc("GET /api/items/{id}/photos.zip", s.auth(s.downloadItemPhotos))
 	mux.HandleFunc("GET /api/archive", s.auth(s.archive))
 	mux.HandleFunc("POST /api/archive/import", s.auth(s.importArchive))
+	mux.HandleFunc("GET /api/views", s.auth(s.savedViews))
+	mux.HandleFunc("POST /api/views", s.auth(s.savedViews))
+	mux.HandleFunc("DELETE /api/views/{id}", s.auth(s.deleteView))
 	mux.HandleFunc("GET /api/inventory", s.auth(s.inventory))
 	mux.HandleFunc("GET /api/inventory/export", s.auth(s.exportItems))
 	mux.HandleFunc("POST /api/items/bulk", s.auth(s.bulkItems))
@@ -308,7 +310,13 @@ func migrate(db *sql.DB) error {
 				return err
 			}
 		}
-		return tx.Commit()
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
+	if version < 6 {
+		_, err := db.Exec(`CREATE TABLE IF NOT EXISTS saved_views(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, filters TEXT NOT NULL, UNIQUE(owner_id,name)); PRAGMA user_version=6;`)
+		return err
 	}
 	return nil
 }
@@ -707,7 +715,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	}
 	i.Photos = []Photo{}
 	if photoID != "" {
-		i.Photos = append(i.Photos, Photo{ID: photoID, URL: photoURL(photoID, rotation), Rotation: rotation})
+		i.Photos = append(i.Photos, Photo{ID: photoID, URL: photoURL(photoID, rotation), Rotation: rotation, ThumbnailURL: thumbnailURL(photoID, rotation)})
 	}
 	return i, e
 }
@@ -879,6 +887,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			p.URL = photoURL(p.ID, p.Rotation)
+			p.ThumbnailURL = thumbnailURL(p.ID, p.Rotation)
 			old.Photos = append(old.Photos, p)
 		}
 		if rows.Err() != nil {
@@ -987,112 +996,6 @@ func insertEvent(ctx context.Context, tx *sql.Tx, iid, kind, detail string) erro
 	_, e := tx.ExecContext(ctx, `INSERT INTO events VALUES(?,?,?,?,?)`, id(), iid, kind, detail, time.Now().UTC().Format(time.RFC3339))
 	return e
 }
-func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
-	iid := r.PathValue("id")
-	var cid string
-	if e := s.db.QueryRowContext(r.Context(), `SELECT collection_id FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&cid); e != nil || !s.owns(r, cid) {
-		fail(w, 404, "item not found")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+1024)
-	file, header, e := r.FormFile("photo")
-	if e != nil {
-		fail(w, 400, "photo required (10 MB maximum)")
-		return
-	}
-	defer file.Close()
-	data, e := io.ReadAll(io.LimitReader(file, maxUpload+1))
-	if e != nil || len(data) > maxUpload {
-		fail(w, 413, "photo is too large")
-		return
-	}
-	kind := http.DetectContentType(data)
-	if kind != "image/jpeg" && kind != "image/png" {
-		fail(w, 415, "JPEG or PNG required")
-		return
-	}
-	cfg, _, e := image.DecodeConfig(bytes.NewReader(data))
-	if e != nil || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 50000000 {
-		fail(w, 400, "invalid image")
-		return
-	}
-	// Headers alone do not prove that the pixels can be read. Check dimensions
-	// before decoding so malformed or oversized images never become attachments.
-	if _, _, e = image.Decode(bytes.NewReader(data)); e != nil {
-		fail(w, 400, "invalid image")
-		return
-	}
-	digest := sha256.Sum256(data)
-	hexHash := hex.EncodeToString(digest[:])
-	dir := filepath.Join(s.dataDir, "objects", hexHash[:2], hexHash[2:4])
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		fail(w, 500, "storage unavailable")
-		return
-	}
-	target := filepath.Join(dir, hexHash)
-	if _, e = os.Stat(target); e != nil && !errors.Is(e, os.ErrNotExist) {
-		fail(w, 500, "storage unavailable")
-		return
-	} else if errors.Is(e, os.ErrNotExist) {
-		tmp, e := os.CreateTemp(dir, ".upload-*")
-		if e != nil {
-			fail(w, 500, "storage unavailable")
-			return
-		}
-		defer os.Remove(tmp.Name())
-		if _, e = tmp.Write(data); e == nil {
-			e = tmp.Sync()
-		}
-		if closeErr := tmp.Close(); e == nil {
-			e = closeErr
-		}
-		if e == nil {
-			e = os.Rename(tmp.Name(), target)
-		}
-		if e == nil {
-			folder, openErr := os.Open(dir)
-			if openErr == nil {
-				e = folder.Sync()
-				folder.Close()
-			} else {
-				e = openErr
-			}
-		}
-		if e != nil {
-			fail(w, 500, "could not store photo")
-			return
-		}
-	}
-	name := filepath.Base(header.Filename)
-	if len(name) > 200 {
-		name = name[:200]
-	}
-	p := Photo{ID: id(), Name: name}
-	tx, e := s.db.BeginTx(r.Context(), nil)
-	if e != nil {
-		fail(w, 500, "database error")
-		return
-	}
-	defer tx.Rollback()
-	var available int
-	if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&available); e != nil || available != 1 {
-		fail(w, 409, "item is no longer available")
-		return
-	}
-	_, e = tx.ExecContext(r.Context(), `INSERT INTO photos(id,item_id,object_hash,name,mime,created_at,sort_order) SELECT ?,?,?,?,?,?,COALESCE(MAX(sort_order),-1)+1 FROM photos WHERE item_id=?`, p.ID, iid, hexHash, name, kind, time.Now().UTC().Format(time.RFC3339), iid)
-	if e == nil {
-		e = insertEvent(r.Context(), tx, iid, "photo added", name)
-	}
-	if e == nil {
-		e = tx.Commit()
-	}
-	if e != nil {
-		fail(w, 500, "could not attach photo")
-		return
-	}
-	p.URL = photoURL(p.ID, p.Rotation)
-	jsonOut(w, 201, p)
-}
 func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
 	var hashValue, kind, name string
 	var rotation int
@@ -1102,9 +1005,9 @@ func (s *Server) photo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := filepath.Join(s.dataDir, "objects", hashValue[:2], hashValue[2:4], hashValue)
-	if r.URL.Query().Get("view") == "1" && r.URL.Query().Get("download") != "1" {
+	if (r.URL.Query().Get("view") == "1" || r.URL.Query().Get("thumb") == "1") && r.URL.Query().Get("download") != "1" {
 		var err error
-		path, err = s.photoView(path, hashValue, kind, rotation)
+		path, err = s.photoViewSize(path, hashValue, kind, rotation, r.URL.Query().Get("thumb") == "1")
 		if err != nil {
 			fail(w, 500, "photo view unavailable")
 			return

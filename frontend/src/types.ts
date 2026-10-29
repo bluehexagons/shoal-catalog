@@ -4,7 +4,13 @@ export type Session = { configured: boolean; authenticated: boolean; username?: 
 export type Account = { username: string; theme: Theme; userId: string };
 export type Collection = { id: string; name: string; description: string; count: number };
 export type Location = { id: string; name: string; collectionId: string };
-export type Photo = { id: string; name: string; url: string; rotation: number };
+export type Photo = {
+  id: string;
+  name: string;
+  url: string;
+  rotation: number;
+  thumbnailUrl: string;
+};
 export type Item = {
   id: string;
   collectionId: string;

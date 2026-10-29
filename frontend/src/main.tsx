@@ -21,6 +21,8 @@ import type {
   View,
   ImportResult,
 } from "./types";
+import { PhotoEntry } from "./photo-entry";
+import { SavedViews, defaultFilters } from "./saved-views";
 import { PhotoManager } from "./photo-manager";
 import { OrganizationPanel } from "./organization";
 import { TemplateControls } from "./templates";
@@ -913,16 +915,7 @@ function App() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [inventoryFilters, setInventoryFilters] = useState({
-    q: "",
-    status: "",
-    kind: "",
-    collection: "",
-    listing: "",
-    archived: "false",
-    location: "",
-    sort: "newest",
-  });
+  const [inventoryFilters, setInventoryFilters] = useState(defaultFilters);
   const [inventoryOffset, setInventoryOffset] = useState(0);
   const [inventoryPage, setInventoryPage] = useState<InventoryPage | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
@@ -932,6 +925,7 @@ function App() {
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [draftBase, setDraftBase] = useState(() => JSON.stringify(emptyDraft()));
+  const [photoDirty, setPhotoDirty] = useState(false);
   const [listingDirty, setListingDirty] = useState(false),
     [salesDirty, setSalesDirty] = useState(false);
   const [organizationDirty, setOrganizationDirty] = useState(false);
@@ -971,21 +965,24 @@ function App() {
     (showLocationForm && !!newLocationName) ||
     (view === "account" &&
       !!(accountPassword || nextPassword || (account && nextUsername !== account.username)));
-  const guard = useUnsavedGuard(itemDirty || listingDirty || salesDirty || auxiliaryDirty, () => {
-    if (owner && editor) clearItemRecovery(owner);
-    if (owner && selected) clearRecovery(owner, selected.id);
-    if (editor) setRecoveredDraft(null);
-    setListingDirty(false);
-    setSalesDirty(false);
-    setOrganizationDirty(false);
-    setNewCollectionName("");
-    setNewCollectionDescription("");
-    setNewLocationName("");
-    setAccountPassword("");
-    setNextPassword("");
-    setNextUsername(account?.username ?? "");
-    setFormRevision((old) => old + 1);
-  });
+  const guard = useUnsavedGuard(
+    itemDirty || listingDirty || salesDirty || photoDirty || auxiliaryDirty,
+    () => {
+      if (owner && editor) clearItemRecovery(owner);
+      if (owner && selected) clearRecovery(owner, selected.id);
+      if (editor) setRecoveredDraft(null);
+      setListingDirty(false);
+      setSalesDirty(false);
+      setOrganizationDirty(false);
+      setNewCollectionName("");
+      setNewCollectionDescription("");
+      setNewLocationName("");
+      setAccountPassword("");
+      setNextPassword("");
+      setNextUsername(account?.username ?? "");
+      setFormRevision((old) => old + 1);
+    },
+  );
   useEffect(() => {
     if (!owner || !editor) return;
     if (!itemDirty) {
@@ -1444,23 +1441,6 @@ function App() {
     });
   }
 
-  async function uploadPhoto(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selected) return;
-    const input = event.currentTarget.elements.namedItem("photo") as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    const itemId = selected.id;
-    const request = selectedRequest.current;
-    await act(async () => {
-      const body = new FormData();
-      body.append("photo", file);
-      await api(`/api/items/${itemId}/photos`, { method: "POST", body });
-      input.value = "";
-      if (selectedRequest.current === request) await openItem(itemId);
-      await refreshItems();
-    });
-  }
   async function saveTheme(theme: Theme) {
     await act(async () => {
       const updated = await api<Account>("/api/account", {
@@ -1818,6 +1798,16 @@ function App() {
                 </p>
               </div>
             </div>
+            <SavedViews
+              filters={inventoryFilters}
+              onApply={(filters) => {
+                setInventoryFilters(filters);
+                setInventoryOffset(0);
+                setSelectedIDs([]);
+                setInventoryPage(null);
+                setInventoryLoading(true);
+              }}
+            />
             <div className="panel inventory-filters">
               <div className="form-grid">
                 <Field label="Search">
@@ -2036,7 +2026,7 @@ function App() {
                       <span className="inventory-item">
                         <span className="inventory-thumb">
                           {item.photos[0] ? (
-                            <img src={item.photos[0].url} alt="" />
+                            <img src={item.photos[0].thumbnailUrl ?? item.photos[0].url} alt="" />
                           ) : (
                             <Icon name={itemIcon(item.kind)} size={22} />
                           )}
@@ -2213,7 +2203,7 @@ function App() {
                   >
                     <div className="item-image">
                       {item.photos[0] ? (
-                        <img src={item.photos[0].url} alt="" />
+                        <img src={item.photos[0].thumbnailUrl ?? item.photos[0].url} alt="" />
                       ) : (
                         <Icon name={itemIcon(item.kind)} size={48} />
                       )}
@@ -2744,18 +2734,16 @@ function App() {
                       />
                     )}
                     {!selected.archivedAt && (
-                      <form onSubmit={uploadPhoto} className="photo-upload">
-                        <Field label="Add photo (JPEG or PNG, up to 10 MB)">
-                          <input name="photo" type="file" accept="image/jpeg,image/png" required />
-                        </Field>
-                        <button
-                          className="button secondary"
-                          disabled={busy || listingDirty || salesDirty}
-                        >
-                          <Icon name="upload" />
-                          Upload photo
-                        </button>
-                      </form>
+                      <PhotoEntry
+                        itemId={selected.id}
+                        disabled={busy || listingDirty || salesDirty}
+                        onBusyChange={setBusy}
+                        onDirtyChange={setPhotoDirty}
+                        onChanged={async () => {
+                          await openItem(selected.id);
+                          await refreshItems();
+                        }}
+                      />
                     )}
                   </section>
                   {!selected.archivedAt && (

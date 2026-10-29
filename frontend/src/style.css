@@ -1870,3 +1870,23 @@ body:has(dialog:modal) {
   display: grid;
   gap: 1rem;
 }
+
+.workflow-tools {
+  padding: 20px;
+  margin-bottom: 20px;
+}
+.photo-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.photo-entry-grid img {
+  width: 100%;
+  height: 110px;
+  object-fit: contain;
+}
+.photo-entry-grid small {
+  display: block;
+  overflow-wrap: anywhere;
+}
