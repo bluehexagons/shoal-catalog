@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -171,6 +172,7 @@ func (s *Server) sales(w http.ResponseWriter, r *http.Request) {
 		err = tx.Commit()
 	}
 	if err != nil {
+		log.Printf("record sale: %v", err)
 		fail(w, 500, "could not record sale")
 		return
 	}

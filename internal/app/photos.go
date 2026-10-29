@@ -107,7 +107,7 @@ func (s *Server) arrangePhotos(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if len(input.Order) > 1000 {
+	if len(input.Order) > maxItemPhotos {
 		fail(w, 400, "too many photos")
 		return
 	}

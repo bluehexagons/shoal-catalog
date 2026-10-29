@@ -80,12 +80,15 @@ The current app supports a single owner and manual cataloguing. Card and game de
 In an item's Photos section, choose several JPEG/PNG files or use the phone's
 front/back capture controls, review the pending photos, then upload the batch.
 A batch contains up to 20 photos (10 MB each, 100 MB total) and attaches all
-photos together after validation. Browsing uses cached thumbnails bounded to
+photos together after validation. Each item supports up to 1,000 photos.
+Browsing uses cached thumbnails bounded to
 320 pixels; original downloads retain the uploaded bytes.
 
 Inventory includes saved filter views and work queues for missing photos,
 asking prices, or storage locations. Saved views belong to the signed-in owner
-and retain search, sorting, and all inventory filters across devices.
+and retain search, sorting, and all inventory filters across devices. Views that
+refer to a deleted collection or location continue matching no records, including
+after archive import; their filters display an unavailable reference.
 
 ### Printing and the sales ledger
 

@@ -92,6 +92,48 @@ last pages, retried simulated failed reads, and confirmed that a blank-price
 listing with a different currency preserves item amounts and the edit form. Mobile
 checks at 390 px also covered a 96-character collection name without spaces.
 
+## Cataloguing tools review — 2026-10-29
+
+- Purchase retries return the stored record, including creation time and current
+  linked-item count. Storage errors return a retryable server failure, with
+  validation/conflicts distinguished. Separate receipt/link failures and expired
+  sessions no longer discard an uncertain purchase or split request.
+- Archive imports preserve deleted saved-view references instead of changing
+  them to unfiltered results. Imported names truncate on Unicode boundaries;
+  unavailable references remain explicit in the inventory controls.
+- Pick lists group by collection/location identity and distinguish identical
+  display names. Print-sheet Escape stays inside the sheet, and print styles
+  hide the application only while a prepared sheet is open.
+- Duplicate review joins identity keys and intentional families before expanding
+  candidate pairs. Matching SKUs work across item types, repeated identity matches
+  produce one pair, and reasons handle case consistently. Reviewing the final
+  pair on a later page returns to a reachable page; queue/page controls stay
+  disabled while the decision is saving.
+- Photo batches enforce both individual and aggregate byte limits, allow
+  multipart framing beyond the 100 MiB photo payload, and reject additions beyond
+  1,000 photos so all accepted attachments remain reorderable.
+- Ledger CSV generation finishes in a private temporary file before response
+  headers are sent. Scan/write errors fail the request, temporary files are
+  removed, and the database snapshot is released before download.
+- Runtime SQLite connections receive foreign-key enforcement, busy timeout, and
+  WAL configuration whenever they open, including replacements. Sale failures
+  now log the underlying storage error while retaining the generic HTTP message.
+
+Regression checks cover these cases, including a 2,500-copy intentional family,
+forced connection replacement, sale rollback/retry after an injected event error,
+and a photo batch exactly at 100 MiB versus one byte over. Frontend tests cover
+batch limits and print groups with repeated names. Managed Chromium checks use
+isolated loopback data, purchase failure simulations, desktop/mobile review
+queues, nested print dialogs, print media, and complete signed ledger CSV output.
+No schema or archive-format change is required.
+
+One observation remains unconfirmed: sale writes returned HTTP 500 in the initial
+browser fixture. Restarting that isolated service cleared the error; subsequent
+sale writes, cancelled reads, repeated purchase failure simulations, and CSV
+export succeeded. The original storage error was not captured, so its cause is
+not established. The added server diagnostic and rollback/retry test support
+investigation if it recurs during private use.
+
 ## Useful next steps
 
 The owner deferred release and production work on 2026-10-13 until after private

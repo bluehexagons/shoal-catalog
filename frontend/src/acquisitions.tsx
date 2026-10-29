@@ -133,7 +133,7 @@ export function Acquisitions({
       setRevision((r) => r + 1);
       await onChanged();
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status < 500) setPending(null);
+      if (failure instanceof ApiError && [400, 409].includes(failure.status)) setPending(null);
       setError((failure as Error).message);
     } finally {
       setBusy(false);
@@ -150,7 +150,6 @@ export function Acquisitions({
       setRevision((r) => r + 1);
       await onChanged();
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status < 500) setPending(null);
       setError((failure as Error).message);
     } finally {
       setBusy(false);
@@ -169,7 +168,6 @@ export function Acquisitions({
       form.reset();
       setRevision((r) => r + 1);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status < 500) setPending(null);
       setError((failure as Error).message);
     } finally {
       setBusy(false);

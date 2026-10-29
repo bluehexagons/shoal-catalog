@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Field } from "./ui";
+import { photoSelectionError } from "./photo-selection";
 export function PhotoEntry({
   itemId,
   disabled,
@@ -27,8 +28,9 @@ export function PhotoEntry({
   }, [previews]);
   function add(incoming: File[]) {
     setError("");
-    if (files.length + incoming.length > 20 || incoming.some((f) => f.size > 10 * 1024 * 1024)) {
-      setError("Choose up to 20 photos, each no larger than 10 MB.");
+    const problem = photoSelectionError([...files, ...incoming]);
+    if (problem) {
+      setError(problem);
       return;
     }
     setFiles((old) => [...old, ...incoming]);

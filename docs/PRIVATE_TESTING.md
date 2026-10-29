@@ -147,6 +147,15 @@ manifest. Web archive import retains its smaller 1 GB upload / 4 GB expanded lim
   undo the decision. Related families do not appear as unreviewed duplicates.
 - Export/import a full archive and check receipts, purchase membership, split
   provenance, intentional-copy decisions, and saved filters with remapped IDs.
+- Retry a purchase after a lost response, an expired session, or a separate
+  receipt/link error. The same purchase request stays retained while its form is
+  open. A confirmed validation/conflict response allows correcting the form.
+- Review the final duplicate pair on a later page. The remaining pairs should
+  become reachable immediately; repeat in the intentional-copies queue.
+- Print records in different locations with the same name. Pick-list groups
+  remain separate, with IDs to distinguish otherwise identical headings. Escape
+  closes the print sheet while leaving its underlying item drawer open. Ordinary
+  browser printing without a prepared sheet still shows the application.
 
 Schema 6 stores owner-scoped saved views. Schema 7 adds acquisitions, purchase
 membership, receipt objects, split provenance/retry records, and duplicate
@@ -161,3 +170,13 @@ Chromium pass against an isolated loopback fixture checked the main workflows at
 attachments, 320px photo derivatives, draft protection, and absence of console
 errors. Physical printing, QR scanning, and phone camera capture still need
 checks on the owner's devices.
+
+The October 29 review adds regression coverage for purchase storage failures and
+canonical retries, deleted saved-view references and Unicode archive names,
+cross-type SKU matches, large intentional families, photo batch byte limits
+(including multipart overhead) and the 1,000-photo item limit, complete CSV
+generation, sale rollback/retry, and SQLite connection replacement. Browser
+failure simulations cover purchase retries after lost/401 responses and receipt
+errors, unavailable filters, print grouping/dismissal/media, and removing the
+final pair on a second review page. Managed Chromium uses isolated VM loopback
+data; physical printer and phone checks remain separate.

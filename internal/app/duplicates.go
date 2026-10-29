@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -21,12 +22,31 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
 	if reviewed == "true" {
 		decision = `EXISTS`
 	}
-	from := ` FROM items a JOIN items b ON a.id<b.id AND a.collection_id=b.collection_id AND a.kind=b.kind
- WHERE a.collection_id IN (SELECT id FROM collections WHERE owner_id=?) AND a.archived_at IS NULL AND b.archived_at IS NULL
- AND COALESCE(NULLIF(a.family_id,''),a.id)<>COALESCE(NULLIF(b.family_id,''),b.id)
- AND ((a.title=b.title COLLATE NOCASE) OR (a.sku<>'' AND a.sku=b.sku COLLATE NOCASE)
- OR (COALESCE(json_extract(a.details_json,'$.set'),'')<>'' AND COALESCE(json_extract(a.details_json,'$.cardNumber'),'')<>'' AND json_extract(a.details_json,'$.set')=json_extract(b.details_json,'$.set') COLLATE NOCASE AND json_extract(a.details_json,'$.cardNumber')=json_extract(b.details_json,'$.cardNumber') COLLATE NOCASE))
- AND ` + decision + `(SELECT 1 FROM duplicate_decisions d WHERE d.first_id=a.id AND d.second_id=b.id)`
+	// Match indexed identity keys, rather than comparing every inventory pair.
+	prefix := `WITH eligible AS MATERIALIZED (
+ SELECT id,collection_id,kind,title,sku,details_json,COALESCE(NULLIF(family_id,''),id) AS family
+ FROM items WHERE archived_at IS NULL AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
+ ), identities AS MATERIALIZED (
+ SELECT id,collection_id,kind,family,'title:'||lower(title) AS identity FROM eligible
+ UNION ALL SELECT id,collection_id,'',family,'sku:'||lower(sku) FROM eligible WHERE sku<>''
+ UNION ALL SELECT id,collection_id,kind,family,'card:'||json_array(lower(json_extract(details_json,'$.set')),lower(json_extract(details_json,'$.cardNumber')))
+ FROM eligible WHERE COALESCE(json_extract(details_json,'$.set'),'')<>'' AND COALESCE(json_extract(details_json,'$.cardNumber'),'')<>''
+ ), families AS MATERIALIZED (
+ SELECT DISTINCT collection_id,kind,identity,family FROM identities
+ ), matching_families AS MATERIALIZED (
+ SELECT x.collection_id,x.kind,x.identity,x.family AS first_family,y.family AS second_family
+ FROM families x JOIN families y ON x.collection_id=y.collection_id AND x.kind=y.kind
+ AND x.identity=y.identity AND x.family<y.family
+ ), matches AS (
+ SELECT DISTINCT min(x.id,y.id) AS first_id,max(x.id,y.id) AS second_id
+ FROM matching_families f JOIN identities x ON x.collection_id=f.collection_id AND x.kind=f.kind
+ AND x.identity=f.identity AND x.family=f.first_family
+ JOIN identities y ON y.collection_id=f.collection_id AND y.kind=f.kind
+ AND y.identity=f.identity AND y.family=f.second_family
+ ) `
+	from := ` FROM matches JOIN eligible a ON a.id=matches.first_id JOIN eligible b ON b.id=matches.second_id
+ WHERE ` + decision + `(SELECT 1 FROM duplicate_decisions d WHERE d.first_id=a.id AND d.second_id=b.id)`
+
 	type pair struct {
 		First  Item   `json:"first"`
 		Second Item   `json:"second"`
@@ -44,11 +64,11 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if tx.QueryRowContext(r.Context(), `SELECT count(*)`+from, uid).Scan(&page.Total) != nil {
+	if tx.QueryRowContext(r.Context(), prefix+`SELECT count(*)`+from, uid).Scan(&page.Total) != nil {
 		fail(w, 500, "duplicate review unavailable")
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT a.id,b.id`+from+` ORDER BY a.title COLLATE NOCASE,a.id,b.id LIMIT ? OFFSET ?`, uid, limit, offset)
+	rows, err := tx.QueryContext(r.Context(), prefix+`SELECT a.id,b.id`+from+` ORDER BY a.title COLLATE NOCASE,a.id,b.id LIMIT ? OFFSET ?`, uid, limit, offset)
 	if err != nil {
 		fail(w, 500, "duplicate review unavailable")
 		return
@@ -81,9 +101,9 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reason := "Same title and type"
-		if a.SKU != "" && a.SKU == b.SKU {
+		if a.SKU != "" && strings.EqualFold(a.SKU, b.SKU) {
 			reason = "Same SKU"
-		} else if a.Details["set"] != "" && a.Details["set"] == b.Details["set"] && a.Details["cardNumber"] == b.Details["cardNumber"] {
+		} else if a.Details["set"] != "" && a.Details["cardNumber"] != "" && strings.EqualFold(a.Details["set"], b.Details["set"]) && strings.EqualFold(a.Details["cardNumber"], b.Details["cardNumber"]) {
 			reason = "Same set and card number"
 		}
 		page.Pairs = append(page.Pairs, pair{a, b, reason})

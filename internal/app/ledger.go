@@ -1,10 +1,13 @@
 package app
 
 import (
+	"database/sql"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -84,28 +87,26 @@ func (s *Server) ledger(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer rows.Close()
+		file, err := os.CreateTemp(s.dataDir, ".sales-export-*.csv")
+		if err != nil {
+			fail(w, 500, "ledger export unavailable")
+			return
+		}
+		defer os.Remove(file.Name())
+		defer file.Close()
+		if err = writeLedgerCSV(rows, file); err != nil {
+			fail(w, 500, "ledger export unavailable")
+			return
+		}
+		if err = file.Close(); err != nil {
+			fail(w, 500, "ledger export unavailable")
+			return
+		}
+		rows.Close()
+		tx.Rollback()
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="shoal-sales.csv"`)
-		out := csv.NewWriter(w)
-		out.Write([]string{"sale_id", "item_id", "title", "sku", "sold_at", "channel", "currency", "quantity", "gross_minor", "fees_minor", "shipping_minor", "net_minor", "cost_basis_minor", "result_minor", "state", "reversed_at", "reversal_reason", "notes"})
-		for rows.Next() {
-			sale, err := scanSale(rows)
-			if err != nil {
-				return
-			}
-			state := "active"
-			if sale.ReversedAt != "" {
-				state = "reversed"
-			}
-			values := []string{sale.ID, sale.ItemID, sale.ItemTitle, sale.SKU, sale.SoldAt, sale.Channel, sale.Currency, strconv.Itoa(sale.Quantity), strconv.FormatInt(sale.GrossMinor, 10), strconv.FormatInt(sale.FeesMinor, 10), strconv.FormatInt(sale.ShippingMinor, 10), strconv.FormatInt(sale.NetMinor, 10), minorCSV(sale.CostBasis), minorCSV(sale.ResultMinor), state, sale.ReversedAt, sale.ReversalReason, sale.Notes}
-			for _, i := range []int{2, 3, 5, 16, 17} {
-				values[i] = spreadsheetSafe(values[i])
-			}
-			if out.Write(values) != nil {
-				return
-			}
-		}
-		out.Flush()
+		http.ServeFile(w, r, file.Name())
 		return
 	}
 	page := struct {
@@ -179,4 +180,34 @@ func firstChar(v string) string {
 		return ""
 	}
 	return v[:1]
+}
+
+func writeLedgerCSV(rows *sql.Rows, output io.Writer) error {
+	out := csv.NewWriter(output)
+	if err := out.Write([]string{"sale_id", "item_id", "title", "sku", "sold_at", "channel", "currency", "quantity", "gross_minor", "fees_minor", "shipping_minor", "net_minor", "cost_basis_minor", "result_minor", "state", "reversed_at", "reversal_reason", "notes"}); err != nil {
+		return err
+	}
+
+	for rows.Next() {
+		sale, err := scanSale(rows)
+		if err != nil {
+			return err
+		}
+		state := "active"
+		if sale.ReversedAt != "" {
+			state = "reversed"
+		}
+		values := []string{sale.ID, sale.ItemID, sale.ItemTitle, sale.SKU, sale.SoldAt, sale.Channel, sale.Currency, strconv.Itoa(sale.Quantity), strconv.FormatInt(sale.GrossMinor, 10), strconv.FormatInt(sale.FeesMinor, 10), strconv.FormatInt(sale.ShippingMinor, 10), strconv.FormatInt(sale.NetMinor, 10), minorCSV(sale.CostBasis), minorCSV(sale.ResultMinor), state, sale.ReversedAt, sale.ReversalReason, sale.Notes}
+		for _, i := range []int{2, 3, 5, 16, 17} {
+			values[i] = spreadsheetSafe(values[i])
+		}
+		if err := out.Write(values); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	out.Flush()
+	return out.Error()
 }

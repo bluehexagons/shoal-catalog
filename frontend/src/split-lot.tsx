@@ -49,7 +49,7 @@ export function SplitLot({
       setResult(r.itemIds);
       await onChanged();
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status < 500) setPending(null);
+      if (failure instanceof ApiError && [400, 409].includes(failure.status)) setPending(null);
       setError((failure as Error).message);
     } finally {
       setBusy(false);

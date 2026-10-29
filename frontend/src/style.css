@@ -1963,7 +1963,7 @@ body:has(dialog:modal) {
   break-inside: avoid;
 }
 @media print {
-  #root,
+  body:has(.print-sheet[open]) #root,
   .print-controls {
     display: none !important;
   }

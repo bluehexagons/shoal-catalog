@@ -46,6 +46,10 @@ export function DuplicateReview({
         method: reviewed === "true" ? "DELETE" : "POST",
         body: JSON.stringify({ firstId: pair.first.id, secondId: pair.second.id }),
       });
+      if (page)
+        setOffset((old) =>
+          Math.max(0, Math.min(old, Math.floor((page.total - 2) / page.limit) * page.limit)),
+        );
       setPage(null);
       setLoading(true);
       setRevision((r) => r + 1);
@@ -112,6 +116,7 @@ export function DuplicateReview({
       <div className="panel workflow-tools">
         <Field label="Review queue">
           <select
+            disabled={busy}
             value={reviewed}
             onChange={(e) => {
               setReviewed(e.target.value);
@@ -175,7 +180,7 @@ export function DuplicateReview({
             )}
             <Pagination
               page={page}
-              loading={loading}
+              loading={loading || busy}
               label="Duplicate review pages"
               onPage={(next) => {
                 setOffset(next);

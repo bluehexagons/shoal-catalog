@@ -1928,6 +1928,10 @@ function App() {
                     onChange={(e) => updateInventoryFilter("collection", e.target.value)}
                   >
                     <option value="">All collections</option>
+                    {inventoryFilters.collection &&
+                      !collections.some((c) => c.id === inventoryFilters.collection) && (
+                        <option value={inventoryFilters.collection}>Unavailable collection</option>
+                      )}
                     {collections.map((collection) => (
                       <option key={collection.id} value={collection.id}>
                         {collection.name}
@@ -1942,6 +1946,14 @@ function App() {
                   >
                     <option value="">All locations</option>
                     <option value="none">No location</option>
+                    {inventoryFilters.location &&
+                      inventoryFilters.location !== "none" &&
+                      !allLocations.some(
+                        (location) =>
+                          location.id === inventoryFilters.location &&
+                          (!inventoryFilters.collection ||
+                            location.collectionId === inventoryFilters.collection),
+                      ) && <option value={inventoryFilters.location}>Unavailable location</option>}
                     {allLocations
                       .filter(
                         (location) =>

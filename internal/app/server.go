@@ -101,15 +101,11 @@ func Run() error {
 		return err
 	}
 	defer releaseDataLock(lock)
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cardhoard.sqlite3"))
+	db, err := openRuntimeDatabase(dataDir)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;`); err != nil {
-		return err
-	}
 	if err = migrate(db); err != nil {
 		return err
 	}

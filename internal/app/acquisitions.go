@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ func (s *Server) acquisitions(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "invalid purchase details")
 			return
 		}
+		// Server-generated response fields must not change retry identity.
+		input.CreatedAt = ""
+		input.ItemCount = 0
 		payload, _ := json.Marshal(input)
 		digest := hash(string(payload))
 		tx, err := s.db.BeginTx(r.Context(), nil)
@@ -53,12 +57,22 @@ func (s *Server) acquisitions(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		var owner, oldHash string
-		if tx.QueryRowContext(r.Context(), `SELECT owner_id,payload_hash FROM acquisitions WHERE id=?`, input.ID).Scan(&owner, &oldHash) == nil {
+		err = tx.QueryRowContext(r.Context(), `SELECT owner_id,payload_hash FROM acquisitions WHERE id=?`, input.ID).Scan(&owner, &oldHash)
+		if err == nil {
 			if owner != uid || oldHash != digest {
 				fail(w, 409, "purchase ID already used")
 				return
 			}
-			jsonOut(w, 200, input.Acquisition)
+			stored, readErr := scanAcquisition(tx.QueryRowContext(r.Context(), acquisitionSelect+` WHERE id=?`, input.ID))
+			if readErr != nil {
+				fail(w, 500, "purchase unavailable")
+				return
+			}
+			jsonOut(w, 200, stored)
+			return
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			fail(w, 500, "purchase unavailable")
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -66,16 +80,18 @@ func (s *Server) acquisitions(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			err = attachPurchaseItems(r, tx, uid, input.ID, input.Currency, input.ItemIDs, input.Allocate, input.Total)
 		}
+		var stored Acquisition
+		if err == nil {
+			stored, err = scanAcquisition(tx.QueryRowContext(r.Context(), acquisitionSelect+` WHERE id=?`, input.ID))
+		}
 		if err == nil {
 			err = tx.Commit()
 		}
 		if err != nil {
-			fail(w, 409, err.Error())
+			purchaseFailure(w, err)
 			return
 		}
-		input.CreatedAt = now
-		input.ItemCount = len(input.ItemIDs)
-		jsonOut(w, 201, input.Acquisition)
+		jsonOut(w, 201, stored)
 		return
 	}
 	limit, offset, err := pageParams(r.URL.Query())
@@ -129,8 +145,11 @@ func attachPurchaseItems(r *http.Request, tx *sql.Tx, uid, aid, currency string,
 		}
 		seen[iid] = true
 		item, err := scanItem(tx.QueryRowContext(r.Context(), itemSelect+` WHERE id=? AND collection_id IN (SELECT id FROM collections WHERE owner_id=?) AND archived_at IS NULL`, iid, uid))
-		if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return errPurchase("selected item is unavailable")
+		}
+		if err != nil {
+			return err
 		}
 		if item.Currency != currency {
 			return errPurchase("item currency must match purchase currency")
@@ -253,7 +272,7 @@ func (s *Server) linkAcquisitionItems(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	if err = attachPurchaseItems(r, tx, uid, a.ID, a.Currency, input.ItemIDs, false, nil); err != nil {
-		fail(w, 409, err.Error())
+		purchaseFailure(w, err)
 		return
 	}
 	if tx.Commit() != nil {
@@ -277,4 +296,13 @@ func validOperationID(value string) bool {
 		}
 	}
 	return true
+}
+
+func purchaseFailure(w http.ResponseWriter, err error) {
+	var invalid errPurchase
+	if errors.As(err, &invalid) {
+		fail(w, 409, invalid.Error())
+	} else {
+		fail(w, 500, "purchase unavailable")
+	}
 }

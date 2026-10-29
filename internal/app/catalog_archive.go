@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"unicode/utf8"
 )
 
 func (s *Server) mergeCatalogTools(ctx context.Context, source *sql.DB, tx *sql.Tx, uid, loaded string, collections, locations, items map[string]string) (map[string]string, error) {
@@ -150,14 +151,15 @@ func (s *Server) mergeCatalogTools(ctx context.Context, source *sql.DB, tx *sql.
 			break
 		}
 		if v := filters["collection"]; v != "" {
-			filters["collection"] = collections[v]
+			filters["collection"] = importedViewReference(v, collections)
 		}
 		if v := filters["location"]; v != "" && v != "none" {
-			filters["location"] = locations[v]
+			filters["location"] = importedViewReference(v, locations)
 		}
 		encoded, _ := json.Marshal(filters)
-		if len(name) > 70 {
-			name = name[:70]
+		for len(name) > 70 {
+			_, size := utf8.DecodeLastRuneInString(name)
+			name = name[:len(name)-size]
 		}
 		newID := id()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO saved_views VALUES(?,?,?,?)`, newID, uid, name+" (import "+newID[:8]+")", string(encoded)); err != nil {
@@ -169,4 +171,12 @@ func (s *Server) mergeCatalogTools(ctx context.Context, source *sql.DB, tx *sql.
 	}
 	rows.Close()
 	return purchases, err
+}
+
+// A deleted reference must continue matching nothing instead of becoming "all".
+func importedViewReference(old string, references map[string]string) string {
+	if mapped, found := references[old]; found {
+		return mapped
+	}
+	return "missing-" + hash(old)[:32]
 }

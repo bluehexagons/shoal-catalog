@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
 import { Field } from "./ui";
+import { printGroups } from "./print-groups";
 import type { Item, Location, Collection } from "./types";
 export function PrintTools({
   ids,
@@ -58,7 +59,7 @@ export function PrintTools({
         .map((id) => locations.find((l) => l.id === id))
         .filter((l): l is Location => !!l)
     : [];
-  const groups = items ? Array.from(new Set(items.map(place))).toSorted() : [];
+  const groups = items ? printGroups(items, collections, locations) : [];
   return (
     <>
       <div className="photo-actions">
@@ -80,7 +81,11 @@ export function PrintTools({
         createPortal(
           <dialog
             ref={dialog}
-            onCancel={() => setItems(null)}
+            onCancel={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setItems(null);
+            }}
             className="print-sheet"
             aria-label="Print inventory"
           >
@@ -196,8 +201,8 @@ export function PrintTools({
                   Prepared {preparedAt} · {items.length} item records
                 </p>
                 {groups.map((group) => (
-                  <section key={group}>
-                    <h2>{group}</h2>
+                  <section key={group.id}>
+                    <h2>{group.label}</h2>
                     <table>
                       <thead>
                         <tr>
@@ -208,20 +213,18 @@ export function PrintTools({
                         </tr>
                       </thead>
                       <tbody>
-                        {items
-                          .filter((i) => place(i) === group)
-                          .map((item) => (
-                            <tr key={item.id}>
-                              <td>☐</td>
-                              <td>
-                                <strong>{item.sku || "No SKU"}</strong>
-                                <br />
-                                {item.title}
-                              </td>
-                              <td>{item.archivedAt ? "Archived" : item.status}</td>
-                              <td>____ / {item.remainingQuantity}</td>
-                            </tr>
-                          ))}
+                        {group.items.map((item) => (
+                          <tr key={item.id}>
+                            <td>☐</td>
+                            <td>
+                              <strong>{item.sku || "No SKU"}</strong>
+                              <br />
+                              {item.title}
+                            </td>
+                            <td>{item.archivedAt ? "Archived" : item.status}</td>
+                            <td>____ / {item.remainingQuantity}</td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </section>

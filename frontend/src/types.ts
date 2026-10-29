@@ -90,8 +90,6 @@ export type View =
   | "transfer"
   | "ledger"
   | "acquisitions"
-  | "duplicates"
-  | "acquisitions"
   | "duplicates";
 export type ImportResult = {
   collections: number;

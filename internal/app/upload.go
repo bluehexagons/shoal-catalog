@@ -13,20 +13,27 @@ import (
 	"time"
 )
 
+const maxPhotoBatchBytes = 100 << 20
+const maxItemPhotos = 1000
+
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	iid := r.PathValue("id")
-	item, ok := s.ownedListingItem(r)
+	_, ok := s.ownedListingItem(r)
 	if !ok {
 		fail(w, 404, "item not found")
 		return
 	}
-	_ = item
-	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxPhotoBatchBytes+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		if r.MultipartForm != nil {
 			r.MultipartForm.RemoveAll()
 		}
-		fail(w, 400, "choose up to 20 JPEG/PNG photos (10 MB each, 100 MB total)")
+		status := 400
+		var sizeError *http.MaxBytesError
+		if errors.As(err, &sizeError) {
+			status = 413
+		}
+		fail(w, status, "choose up to 20 JPEG/PNG photos (10 MB each, 100 MB total)")
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
@@ -38,6 +45,18 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if len(files) < 1 || len(files) > 20 {
 		fail(w, 400, "choose between 1 and 20 photos")
 		return
+	}
+	var total int64
+	for _, header := range files {
+		if header.Size > maxUpload {
+			fail(w, 413, "photo is too large (10 MB maximum)")
+			return
+		}
+		if header.Size > maxPhotoBatchBytes-total {
+			fail(w, 413, "photo batch is too large (100 MB maximum)")
+			return
+		}
+		total += header.Size
 	}
 	type attachment struct {
 		photo      Photo
@@ -130,6 +149,15 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	var available int
 	if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM items WHERE id=? AND archived_at IS NULL`, iid).Scan(&available); e != nil || available != 1 {
 		fail(w, 409, "item is no longer available")
+		return
+	}
+	var count int
+	if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM photos WHERE item_id=?`, iid).Scan(&count); e != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	if count+len(attachments) > maxItemPhotos {
+		fail(w, 409, "an item can have at most 1000 photos")
 		return
 	}
 	photos := []Photo{}
