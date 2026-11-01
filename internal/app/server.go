@@ -29,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 7
+const schemaVersion = 8
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -86,6 +86,8 @@ type Location struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	CollectionID string `json:"collectionId"`
+	ParentID     string `json:"parentId"`
+	Path         string `json:"path"`
 }
 type apiError struct {
 	Error string `json:"error"`
@@ -333,7 +335,13 @@ func migrate(db *sql.DB) error {
 		}
 	}
 	if version < 7 {
-		return migrateCatalogTools(db)
+		if err := migrateCatalogTools(db); err != nil {
+			return err
+		}
+		version = 7
+	}
+	if version < 8 {
+		return migrateLocations(db)
 	}
 	return nil
 }
@@ -683,14 +691,37 @@ func (s *Server) locations(w http.ResponseWriter, r *http.Request) {
 		}
 		x.ID = id()
 		x.CollectionID = cid
-		if _, e := s.db.ExecContext(r.Context(), `INSERT INTO locations VALUES(?,?,?)`, x.ID, cid, x.Name); e != nil {
+		tx, e := s.db.BeginTx(r.Context(), nil)
+		if e != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		defer tx.Rollback()
+		if x.ParentID != "" {
+			var n int
+			if e = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM locations WHERE id=? AND collection_id=?`, x.ParentID, cid).Scan(&n); e != nil {
+				fail(w, 500, "database error")
+				return
+			}
+			if n != 1 {
+				fail(w, 400, "parent location is not in this collection")
+				return
+			}
+		}
+		if _, e = tx.ExecContext(r.Context(), `INSERT INTO locations VALUES(?,?,?)`, x.ID, cid, x.Name); e == nil && x.ParentID != "" {
+			_, e = tx.ExecContext(r.Context(), `INSERT INTO location_parents VALUES(?,?)`, x.ID, x.ParentID)
+		}
+		if e == nil {
+			e = tx.Commit()
+		}
+		if e != nil {
 			fail(w, 500, "could not create location")
 			return
 		}
 		jsonOut(w, 201, x)
 		return
 	}
-	rows, e := s.db.QueryContext(r.Context(), `SELECT id,name FROM locations WHERE collection_id=? ORDER BY name`, cid)
+	rows, e := s.db.QueryContext(r.Context(), locationPaths+` SELECT l.id,l.name,l.collection_id,COALESCE(p.parent_id,''),paths.path FROM locations l LEFT JOIN location_parents p ON p.location_id=l.id JOIN paths ON paths.id=l.id WHERE l.collection_id=? ORDER BY paths.path,l.id`, cid)
 	if e != nil {
 		fail(w, 500, "database error")
 		return
@@ -699,8 +730,7 @@ func (s *Server) locations(w http.ResponseWriter, r *http.Request) {
 	out := []Location{}
 	for rows.Next() {
 		var x Location
-		x.CollectionID = cid
-		if rows.Scan(&x.ID, &x.Name) != nil {
+		if rows.Scan(&x.ID, &x.Name, &x.CollectionID, &x.ParentID, &x.Path) != nil {
 			fail(w, 500, "locations unavailable")
 			return
 		}

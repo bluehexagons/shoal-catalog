@@ -67,6 +67,11 @@ Download the listing packet from the item drawer. It contains only listing text 
 
 Use **Manage collection & locations** inside a collection to edit its name and description or rename storage locations. Locations used by current or archived items cannot be removed. Removing an empty location preserves readable names in movement history. Item photos support cover selection, ordering, display rotation, and removal, while original downloads retain their uploaded bytes.
 
+Locations can be nested, for example a pocket inside a binder page. Create a
+location inside another from the item form, or change its parent in collection
+management. Inventory filters include items in child locations. Empty locations
+can be removed after moving any children; full archives retain the hierarchy.
+
 Item forms support reusable entry templates and **Save and add another**. Select current inventory records to review and apply a bulk status/location change atomically. Unsaved forms warn before dismissal or navigation; interrupted item and listing drafts can be recovered from browser session storage in the same tab. Explicit discard and sign-out clear recovered drafts.
 
 **Import & export** supports CSV and Shoal items JSON. CSV imports offer column mapping, row previews, validation, duplicate skipping or deliberate copies, and retry-safe commits. If an import response is lost, use **Retry pending import** to confirm that same batch before starting another. New location names are created in the destination collection. Filtered inventory exports are available as CSV and JSON. Record interchange excludes photos and transaction history; use full archives for complete backups. See the [private testing guide](docs/PRIVATE_TESTING.md) for workflows, migration notes, and interchange limits.

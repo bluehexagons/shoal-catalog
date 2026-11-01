@@ -3,7 +3,8 @@ export function printGroups(items: Item[], collections: Collection[], locations:
   const groups = new Map<string, { id: string; label: string; items: Item[] }>();
   for (const item of items) {
     const id = JSON.stringify([item.collectionId, item.locationId]);
-    const label = `${collections.find((c) => c.id === item.collectionId)?.name ?? "Collection"} / ${locations.find((l) => l.id === item.locationId)?.name ?? "Unassigned"}`;
+    const place = locations.find((l) => l.id === item.locationId);
+    const label = `${collections.find((c) => c.id === item.collectionId)?.name ?? "Collection"} / ${place?.path || place?.name || "Unassigned"}`;
     let group = groups.get(id);
     if (!group) {
       group = { id, label, items: [] };

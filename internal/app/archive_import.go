@@ -168,6 +168,45 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	if err != nil {
 		return result, err
 	}
+	rows, err = source.QueryContext(ctx, `SELECT location_id,parent_id FROM location_parents`)
+	if err != nil {
+		return result, err
+	}
+	for rows.Next() {
+		var child, parent string
+		if err = rows.Scan(&child, &parent); err != nil {
+			break
+		}
+		if locations[child] == "" || locations[parent] == "" {
+			err = errors.New("archive location parent missing")
+			break
+		}
+		var sameCollection int
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM locations a JOIN locations b ON a.collection_id=b.collection_id WHERE a.id=? AND b.id=?`, locations[child], locations[parent]).Scan(&sameCollection); err != nil {
+			break
+		}
+		if sameCollection != 1 {
+			err = errors.New("archive location parent outside collection")
+			break
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO location_parents VALUES(?,?)`, locations[child], locations[parent]); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return result, err
+	}
+	var unreachable int
+	if err = tx.QueryRowContext(ctx, locationPaths+` SELECT count(*) FROM locations WHERE id IN (SELECT id FROM locations WHERE collection_id IN (SELECT id FROM collections WHERE owner_id=?)) AND id NOT IN (SELECT id FROM paths)`, ownerID).Scan(&unreachable); err != nil {
+		return result, err
+	}
+	if unreachable != 0 {
+		return result, errors.New("archive location hierarchy contains a cycle")
+	}
 	rows, err = source.QueryContext(ctx, `SELECT collection_id,name,draft_json FROM templates ORDER BY name,id`)
 	if err != nil {
 		return result, err

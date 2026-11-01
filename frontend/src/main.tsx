@@ -970,6 +970,7 @@ function App() {
   const [newCollectionDescription, setNewCollectionDescription] = useState("");
   const [showCollectionForm, setShowCollectionForm] = useState(false);
   const [newLocationName, setNewLocationName] = useState("");
+  const [newLocationParent, setNewLocationParent] = useState("");
   const [showLocationForm, setShowLocationForm] = useState(false);
   const [nextUsername, setNextUsername] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
@@ -1373,10 +1374,13 @@ function App() {
     await act(async () => {
       const location = await api<Location>(`/api/collections/${collectionId}/locations`, {
         method: "POST",
-        body: JSON.stringify({ name: newLocationName }),
+        body: JSON.stringify({ name: newLocationName, parentId: newLocationParent }),
       });
+      const parent = locations.find((place) => place.id === newLocationParent);
+      location.path = parent ? `${parent.path || parent.name} / ${location.name}` : location.name;
       setLocations((old) => [...old, location].toSorted((a, b) => a.name.localeCompare(b.name)));
       setNewLocationName("");
+      setNewLocationParent("");
       setShowLocationForm(false);
       setDraft((old) => ({ ...old, locationId: location.id }));
     });
@@ -1967,7 +1971,7 @@ function App() {
                               (collection) => collection.id === location.collectionId,
                             )?.name
                           }{" "}
-                          / {location.name}
+                          / {location.path || location.name}
                         </option>
                       ))}
                   </select>
@@ -2285,7 +2289,7 @@ function App() {
                   <option value="none">No location</option>
                   {locations.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {location.name}
+                      {location.path || location.name}
                     </option>
                   ))}
                 </select>
@@ -2594,7 +2598,7 @@ function App() {
                         <option value="">No location</option>
                         {locations.map((location) => (
                           <option key={location.id} value={location.id}>
-                            {location.name}
+                            {location.path || location.name}
                           </option>
                         ))}
                       </select>
@@ -2624,6 +2628,19 @@ function App() {
                           onChange={(e) => setNewLocationName(e.target.value)}
                           maxLength={100}
                         />
+                      </Field>
+                      <Field label="Inside location">
+                        <select
+                          value={newLocationParent}
+                          onChange={(e) => setNewLocationParent(e.target.value)}
+                        >
+                          <option value="">Top level</option>
+                          {locations.map((place) => (
+                            <option key={place.id} value={place.id}>
+                              {place.path || place.name}
+                            </option>
+                          ))}
+                        </select>
                       </Field>
                       <button
                         type="button"
@@ -2792,7 +2809,11 @@ function App() {
                     </div>
                     <div>
                       <dt>Location</dt>
-                      <dd>{locations.find((l) => l.id === selected.locationId)?.name || "—"}</dd>
+                      <dd>
+                        {locations.find((l) => l.id === selected.locationId)?.path ||
+                          locations.find((l) => l.id === selected.locationId)?.name ||
+                          "—"}
+                      </dd>
                     </div>
                     <div>
                       <dt>SKU</dt>

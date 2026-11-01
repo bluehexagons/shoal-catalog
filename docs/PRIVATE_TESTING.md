@@ -6,9 +6,9 @@ and release packaging remain deferred until the owner has used and tested the ap
 ## Updating an existing local installation
 
 Download a full archive before starting the updated service. The service migrates
-SQLite through schema 7 automatically, preserving existing records and
+SQLite through schema 8 automatically, preserving existing records and
 photo cover order. Use matching frontend assets and backend code. Earlier binaries
-cannot open schema 7; rolling back requires the pre-update archive and the older
+cannot open schema 8; rolling back requires the pre-update archive and the older
 binary. No archive format change is required, and older archives can still be
 imported or restored with the updated service.
 
@@ -170,6 +170,15 @@ Chromium pass against an isolated loopback fixture checked the main workflows at
 attachments, 320px photo derivatives, draft protection, and absence of console
 errors. Physical printing, QR scanning, and phone camera capture still need
 checks on the owner's devices.
+
+## Nested storage locations
+
+Create a top-level location, then create locations inside it from an item's
+location form. The collection management panel can rename or move a location;
+it rejects cycles and parents from other collections. Locations containing
+child locations or current/archived items cannot be removed. Choosing a parent
+in inventory includes its descendants. Full archives retain the hierarchy, and
+add-copy archive imports remap location IDs and parent links together.
 
 The October 29 review adds regression coverage for purchase storage failures and
 canonical retries, deleted saved-view references and Unicode archive names,

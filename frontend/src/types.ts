@@ -3,7 +3,13 @@ export type Theme = "auto" | "light" | "dark";
 export type Session = { configured: boolean; authenticated: boolean; username?: string };
 export type Account = { username: string; theme: Theme; userId: string };
 export type Collection = { id: string; name: string; description: string; count: number };
-export type Location = { id: string; name: string; collectionId: string };
+export type Location = {
+  id: string;
+  name: string;
+  collectionId: string;
+  parentId?: string;
+  path?: string;
+};
 export type Photo = {
   id: string;
   name: string;

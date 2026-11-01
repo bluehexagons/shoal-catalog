@@ -20,6 +20,7 @@ export function OrganizationPanel({
     [name, setName] = useState(collection.name),
     [description, setDescription] = useState(collection.description),
     [names, setNames] = useState<Record<string, string>>({}),
+    [parents, setParents] = useState<Record<string, string>>({}),
     [remove, setRemove] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -27,7 +28,9 @@ export function OrganizationPanel({
     name !== collection.name ||
     description !== collection.description ||
     locations.some(
-      (location) => names[location.id] !== undefined && names[location.id] !== location.name,
+      (location) =>
+        (names[location.id] !== undefined && names[location.id] !== location.name) ||
+        (parents[location.id] !== undefined && parents[location.id] !== (location.parentId || "")),
     );
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   async function change(task: () => Promise<unknown>) {
@@ -94,8 +97,7 @@ export function OrganizationPanel({
           </form>
           <h3>Storage locations</h3>
           <p className="hint">
-            Use names such as “Binder A / Page 3 / Pocket 5”. Renaming keeps item assignments and
-            history links.
+            Nest locations to describe a binder, page, and pocket. Renaming keeps item assignments.
           </p>
           {locations.length === 0 && (
             <p className="muted">Add a location from an item's edit form.</p>
@@ -109,7 +111,10 @@ export function OrganizationPanel({
                 void change(() =>
                   api(`/api/locations/${location.id}`, {
                     method: "PATCH",
-                    body: JSON.stringify({ name: names[location.id] ?? location.name }),
+                    body: JSON.stringify({
+                      name: names[location.id] ?? location.name,
+                      parentId: parents[location.id] ?? location.parentId ?? "",
+                    }),
                   }),
                 );
               }}
@@ -121,6 +126,23 @@ export function OrganizationPanel({
                   required
                   maxLength={100}
                 />
+              </Field>
+              <Field label={`Inside location for ${location.name}`}>
+                <select
+                  value={parents[location.id] ?? location.parentId ?? ""}
+                  onChange={(event) =>
+                    setParents({ ...parents, [location.id]: event.target.value })
+                  }
+                >
+                  <option value="">Top level</option>
+                  {locations
+                    .filter((place) => place.id !== location.id)
+                    .map((place) => (
+                      <option key={place.id} value={place.id}>
+                        {place.path || place.name}
+                      </option>
+                    ))}
+                </select>
               </Field>
               <button className="button secondary" disabled={busy}>
                 Rename

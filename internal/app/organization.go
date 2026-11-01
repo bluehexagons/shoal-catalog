@@ -34,7 +34,7 @@ func (s *Server) editCollection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) allLocations(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT l.id,l.name,l.collection_id FROM locations l JOIN collections c ON c.id=l.collection_id WHERE c.owner_id=? ORDER BY l.name,l.id`, s.userID(r))
+	rows, err := s.db.QueryContext(r.Context(), locationPaths+` SELECT l.id,l.name,l.collection_id,COALESCE(p.parent_id,''),paths.path FROM locations l JOIN collections c ON c.id=l.collection_id JOIN paths ON paths.id=l.id LEFT JOIN location_parents p ON p.location_id=l.id WHERE c.owner_id=? ORDER BY paths.path,l.id`, s.userID(r))
 	if err != nil {
 		fail(w, 500, "locations unavailable")
 		return
@@ -43,7 +43,7 @@ func (s *Server) allLocations(w http.ResponseWriter, r *http.Request) {
 	out := []Location{}
 	for rows.Next() {
 		var location Location
-		if err = rows.Scan(&location.ID, &location.Name, &location.CollectionID); err != nil {
+		if err = rows.Scan(&location.ID, &location.Name, &location.CollectionID, &location.ParentID, &location.Path); err != nil {
 			fail(w, 500, "locations unavailable")
 			return
 		}
@@ -60,14 +60,17 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 	uid := s.userID(r)
 	lid := r.PathValue("id")
 	var name string
+	var parent *string
 	if r.Method == "PATCH" {
 		var input struct {
-			Name string `json:"name"`
+			Name     string  `json:"name"`
+			ParentID *string `json:"parentId"`
 		}
 		if !decode(w, r, &input) {
 			return
 		}
 		name = strings.TrimSpace(input.Name)
+		parent = input.ParentID
 		if name == "" || len(name) > 100 {
 			fail(w, 400, "invalid location name")
 			return
@@ -79,8 +82,8 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var old string
-	if err = tx.QueryRowContext(r.Context(), `SELECT l.name FROM locations l JOIN collections c ON c.id=l.collection_id WHERE l.id=? AND c.owner_id=?`, lid, uid).Scan(&old); err != nil {
+	var old, cid string
+	if err = tx.QueryRowContext(r.Context(), `SELECT l.name,l.collection_id FROM locations l JOIN collections c ON c.id=l.collection_id WHERE l.id=? AND c.owner_id=?`, lid, uid).Scan(&old, &cid); err != nil {
 		if err == sql.ErrNoRows {
 			fail(w, 404, "location not found")
 		} else {
@@ -94,8 +97,15 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "database error")
 			return
 		}
+		if n == 0 {
+			err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM location_parents WHERE parent_id=?`, lid).Scan(&n)
+		}
+		if err != nil {
+			fail(w, 500, "database error")
+			return
+		}
 		if n > 0 {
-			fail(w, 409, "move current and archived items before removing this location")
+			fail(w, 409, "move items and child locations before removing this location")
 			return
 		}
 		// Freeze readable movement history before deleting the name it resolves to.
@@ -104,9 +114,34 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 			_, err = tx.ExecContext(r.Context(), `UPDATE templates SET draft_json=json_set(draft_json,'$.locationId','') WHERE owner_id=? AND json_extract(draft_json,'$.locationId')=?`, uid, lid)
 		}
 		if err == nil {
+			_, err = tx.ExecContext(r.Context(), `DELETE FROM location_parents WHERE location_id=?`, lid)
+		}
+		if err == nil {
 			_, err = tx.ExecContext(r.Context(), `DELETE FROM locations WHERE id=?`, lid)
 		}
 	} else {
+		if parent != nil && *parent != "" {
+			var n int
+			err = tx.QueryRowContext(r.Context(), `WITH RECURSIVE descendants(id) AS (SELECT ? UNION SELECT p.location_id FROM location_parents p JOIN descendants d ON p.parent_id=d.id) SELECT count(*) FROM locations WHERE id=? AND collection_id=? AND id NOT IN (SELECT id FROM descendants)`, lid, *parent, cid).Scan(&n)
+			if err != nil {
+				fail(w, 500, "database error")
+				return
+			}
+			if n != 1 {
+				fail(w, 400, "invalid parent location")
+				return
+			}
+		}
+		if parent != nil {
+			_, err = tx.ExecContext(r.Context(), `DELETE FROM location_parents WHERE location_id=?`, lid)
+			if err == nil && *parent != "" {
+				_, err = tx.ExecContext(r.Context(), `INSERT INTO location_parents VALUES(?,?)`, lid, *parent)
+			}
+		}
+		if err != nil {
+			fail(w, 500, "could not change location")
+			return
+		}
 		_, err = tx.ExecContext(r.Context(), `UPDATE locations SET name=? WHERE id=?`, name, lid)
 		if err == nil && old != name {
 			_, err = tx.ExecContext(r.Context(), `INSERT INTO events(id,item_id,type,detail,created_at) SELECT lower(hex(randomblob(16))),id,'location renamed',?,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM items WHERE location_id=?`, old+" → "+name, lid)

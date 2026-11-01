@@ -52,7 +52,7 @@ export function PrintTools({
     }
   }
   const place = (i: Item) =>
-    `${collections.find((c) => c.id === i.collectionId)?.name ?? "Collection"} / ${locations.find((l) => l.id === i.locationId)?.name ?? "Unassigned"}`;
+    `${collections.find((c) => c.id === i.collectionId)?.name ?? "Collection"} / ${locations.find((l) => l.id === i.locationId)?.path || locations.find((l) => l.id === i.locationId)?.name || "Unassigned"}`;
   const places = items
     ? Array.from(new Set(items.map((i) => i.locationId)))
         .filter(Boolean)
@@ -185,7 +185,7 @@ export function PrintTools({
                         alt={`QR code for ${location.name}`}
                       />
                       <div>
-                        <strong>{location.name}</strong>
+                        <strong>{location.path || location.name}</strong>
                         <p>{collections.find((c) => c.id === location.collectionId)?.name}</p>
                         <small>{location.id}</small>
                       </div>

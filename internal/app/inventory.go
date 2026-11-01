@@ -43,7 +43,7 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
 	where := ` WHERE ` + archiveClause + ` AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
  AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
  AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)
- AND (?='' OR (?='none' AND location_id IS NULL) OR location_id=?)`
+ AND (?='' OR (?='none' AND location_id IS NULL) OR location_id IN (WITH RECURSIVE descendants(id) AS (SELECT ? UNION SELECT p.location_id FROM location_parents p JOIN descendants d ON p.parent_id=d.id) SELECT id FROM descendants))`
 	args := []any{uid, collection, collection, status, status, kind, kind, listing, listing, location, location, location}
 	// Each word may match a different field, so a collector can search for a
 	// card's name, edition, or notes together without knowing their field order.
