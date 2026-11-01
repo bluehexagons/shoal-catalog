@@ -17,21 +17,30 @@ import (
 
 const maxTransferRows = 1000
 
+type transferField struct {
+	Name    string          `json:"name"`
+	Kind    string          `json:"kind"`
+	Options []string        `json:"options"`
+	Retired bool            `json:"retired"`
+	Value   json.RawMessage `json:"value"`
+}
+
 type transferRecord struct {
-	Title       string            `json:"title"`
-	Kind        string            `json:"kind"`
-	Condition   string            `json:"condition"`
-	Status      string            `json:"status"`
-	Quantity    int               `json:"quantity"`
-	SKU         string            `json:"sku"`
-	Currency    string            `json:"currency"`
-	AskingPrice *int64            `json:"askingPriceMinor"`
-	Cost        *int64            `json:"costMinor"`
-	Location    string            `json:"location"`
-	Notes       string            `json:"notes"`
-	Details     map[string]string `json:"details"`
-	Archived    bool              `json:"archived"`
-	Tags        []string          `json:"tags,omitempty"`
+	Title        string            `json:"title"`
+	Kind         string            `json:"kind"`
+	Condition    string            `json:"condition"`
+	Status       string            `json:"status"`
+	Quantity     int               `json:"quantity"`
+	SKU          string            `json:"sku"`
+	Currency     string            `json:"currency"`
+	AskingPrice  *int64            `json:"askingPriceMinor"`
+	Cost         *int64            `json:"costMinor"`
+	Location     string            `json:"location"`
+	Notes        string            `json:"notes"`
+	Details      map[string]string `json:"details"`
+	Archived     bool              `json:"archived"`
+	Tags         []string          `json:"tags,omitempty"`
+	CustomFields []transferField   `json:"customFields,omitempty"`
 }
 type transferInput struct {
 	RequestID    string            `json:"requestId"`
@@ -59,7 +68,7 @@ type transferPreview struct {
 	Digest     string            `json:"digest"`
 }
 
-var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived", "tags"}
+var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived", "tags", "customFields"}
 
 func decodeTransfer(w http.ResponseWriter, r *http.Request) (transferInput, bool) {
 	var input transferInput
@@ -145,6 +154,26 @@ func normalizeTransfer(record *transferRecord) string {
 	}
 	if message := normalizeTags(record.Tags); message != "" {
 		return message
+	}
+	if len(record.CustomFields) > 50 {
+		return "too many custom fields"
+	}
+	for i := range record.CustomFields {
+		field := &record.CustomFields[i]
+		definition := CustomField{Name: field.Name, Kind: field.Kind, Options: field.Options, Retired: field.Retired}
+		if message := validateDefinition(&definition); message != "" {
+			return "custom field: " + message
+		}
+		for _, prior := range record.CustomFields[:i] {
+			if strings.EqualFold(prior.Name, definition.Name) {
+				return "duplicate custom field"
+			}
+		}
+		value, err := validateCustomValue(definition, field.Value)
+		if err != nil {
+			return "custom field " + definition.Name + ": " + err.Error()
+		}
+		field.Name, field.Options, field.Value = definition.Name, definition.Options, json.RawMessage(value)
 	}
 	item := recordItem(*record)
 	if message := validateItemFields(&item); message != "" {
@@ -283,6 +312,11 @@ func parseTransfer(input transferInput) (transferPreview, error) {
 					row.Error = "tags must be a JSON array of strings"
 				}
 			}
+			if value := strings.TrimSpace(get("customFields")); value != "" {
+				if json.Unmarshal([]byte(value), &row.Item.CustomFields) != nil {
+					row.Error = "custom fields must be a JSON array"
+				}
+			}
 			if row.Item.Details == nil {
 				row.Item.Details = map[string]string{}
 			}
@@ -362,6 +396,49 @@ func prepareTransfer(tx *sql.Tx, input transferInput, uid string) (transferPrevi
 	rows.Close()
 	if err != nil {
 		return preview, err
+	}
+	definitions := map[string]CustomField{}
+	rows, err = tx.Query(customFieldSelect+` WHERE collection_id=?`, input.CollectionID)
+	if err != nil {
+		return preview, err
+	}
+	for rows.Next() {
+		field, e := scanCustomField(rows)
+		if e != nil {
+			err = e
+			break
+		}
+		definitions[strings.ToLower(field.Name)] = field
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return preview, err
+	}
+	for index := range preview.Rows {
+		row := &preview.Rows[index]
+		if row.Error != "" {
+			continue
+		}
+		for _, incoming := range row.Item.CustomFields {
+			key := strings.ToLower(incoming.Name)
+			if existing, ok := definitions[key]; ok {
+				oldOptions, _ := json.Marshal(existing.Options)
+				newOptions, _ := json.Marshal(incoming.Options)
+				if existing.Kind != incoming.Kind || string(oldOptions) != string(newOptions) || existing.Retired != incoming.Retired {
+					row.Error = "custom field conflicts with collection definition: " + incoming.Name
+					break
+				}
+			} else {
+				if len(definitions) >= 50 {
+					row.Error = "at most 50 custom fields per collection"
+					break
+				}
+				definitions[key] = CustomField{Name: incoming.Name, Kind: incoming.Kind, Options: incoming.Options, Retired: incoming.Retired}
+			}
+		}
 	}
 	for index := range preview.Rows {
 		row := &preview.Rows[index]
@@ -481,6 +558,27 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
+	fieldIDs := map[string]string{}
+	rows, err = tx.QueryContext(r.Context(), `SELECT id,name FROM custom_fields WHERE collection_id=?`, input.CollectionID)
+	if err != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	for rows.Next() {
+		var fieldID, name string
+		if err = rows.Scan(&fieldID, &name); err != nil {
+			break
+		}
+		fieldIDs[strings.ToLower(name)] = fieldID
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		fail(w, 500, "database error")
+		return
+	}
 	ids := []string{}
 	skipped := 0
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -515,6 +613,25 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			for _, tag := range record.Tags {
 				if _, err = tx.ExecContext(r.Context(), `INSERT INTO item_tags(item_id,tag) VALUES(?,?)`, iid, tag); err != nil {
+					break
+				}
+			}
+		}
+		if err == nil {
+			for _, field := range record.CustomFields {
+				key := strings.ToLower(field.Name)
+				fieldID := fieldIDs[key]
+				if fieldID == "" {
+					fieldID = id()
+					options, _ := json.Marshal(field.Options)
+					_, err = tx.ExecContext(r.Context(), `INSERT INTO custom_fields VALUES(?,?,?,?,?,?)`, fieldID, input.CollectionID, field.Name, field.Kind, string(options), field.Retired)
+					if err != nil {
+						break
+					}
+					fieldIDs[key] = fieldID
+				}
+				_, err = tx.ExecContext(r.Context(), `INSERT INTO item_field_values VALUES(?,?,?)`, iid, fieldID, string(field.Value))
+				if err != nil {
 					break
 				}
 			}
@@ -608,6 +725,35 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "export unavailable")
 		return
 	}
+	fieldsByItem := map[string][]transferField{}
+	rows, err = s.db.QueryContext(r.Context(), `SELECT v.item_id,f.name,f.kind,f.options_json,f.retired,v.value_json FROM item_field_values v JOIN custom_fields f ON f.id=v.field_id JOIN items i ON i.id=v.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY f.name COLLATE NOCASE,f.id`, uid)
+	if err != nil {
+		fail(w, 500, "export unavailable")
+		return
+	}
+	for rows.Next() {
+		var iid, options, value string
+		var field transferField
+		if err = rows.Scan(&iid, &field.Name, &field.Kind, &options, &field.Retired, &value); err != nil {
+			break
+		}
+		if err = json.Unmarshal([]byte(options), &field.Options); err != nil || !json.Valid([]byte(value)) {
+			if err == nil {
+				err = errors.New("invalid field value")
+			}
+			break
+		}
+		field.Value = json.RawMessage(value)
+		fieldsByItem[iid] = append(fieldsByItem[iid], field)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		fail(w, 500, "export unavailable")
+		return
+	}
 	rows, err = s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT 10001`, args...)
 	if err != nil {
 		fail(w, 500, "export unavailable")
@@ -624,7 +770,7 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		if item.Remaining > 0 {
 			quantity = item.Remaining
 		}
-		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: item.Cost, Location: locations[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil, Tags: tagsByItem[item.ID]})
+		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: item.Cost, Location: locations[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil, Tags: tagsByItem[item.ID], CustomFields: fieldsByItem[item.ID]})
 	}
 	if err == nil {
 		err = rows.Err()
@@ -652,7 +798,8 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 	for _, record := range records {
 		details, _ := json.Marshal(record.Details)
 		tags, _ := json.Marshal(record.Tags)
-		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived), string(tags)}
+		fields, _ := json.Marshal(record.CustomFields)
+		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived), string(tags), string(fields)}
 		for index := range values {
 			values[index] = spreadsheetText(values[index])
 		}

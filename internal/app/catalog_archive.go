@@ -34,6 +34,68 @@ func (s *Server) mergeCatalogTools(ctx context.Context, source *sql.DB, tx *sql.
 	if err != nil {
 		return nil, err
 	}
+	fieldIDs := map[string]string{}
+	fieldDefs := map[string]CustomField{}
+	fieldRows, err := source.QueryContext(ctx, customFieldSelect)
+	if err != nil {
+		return nil, err
+	}
+	for fieldRows.Next() {
+		field, e := scanCustomField(fieldRows)
+		if e != nil {
+			err = e
+			break
+		}
+		oldID := field.ID
+		if collections[field.CollectionID] == "" || validateDefinition(&field) != "" {
+			err = fmt.Errorf("invalid custom field")
+			break
+		}
+		fieldIDs[oldID] = id()
+		fieldDefs[oldID] = field
+		options, _ := json.Marshal(field.Options)
+		_, err = tx.ExecContext(ctx, `INSERT INTO custom_fields VALUES(?,?,?,?,?,?)`, fieldIDs[oldID], collections[field.CollectionID], field.Name, field.Kind, string(options), field.Retired)
+		if err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = fieldRows.Err()
+	}
+	fieldRows.Close()
+	if err != nil {
+		return nil, err
+	}
+	fieldRows, err = source.QueryContext(ctx, `SELECT v.item_id,v.field_id,v.value_json,i.collection_id FROM item_field_values v JOIN items i ON i.id=v.item_id`)
+	if err != nil {
+		return nil, err
+	}
+	for fieldRows.Next() {
+		var itemID, fieldID, raw, collectionID string
+		if err = fieldRows.Scan(&itemID, &fieldID, &raw, &collectionID); err != nil {
+			break
+		}
+		field, ok := fieldDefs[fieldID]
+		if !ok || items[itemID] == "" || field.CollectionID != collectionID {
+			err = fmt.Errorf("invalid custom field reference")
+			break
+		}
+		value, e := validateCustomValue(field, json.RawMessage(raw))
+		if e != nil {
+			err = fmt.Errorf("invalid custom field value: %w", e)
+			break
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO item_field_values VALUES(?,?,?)`, items[itemID], fieldIDs[fieldID], value); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = fieldRows.Err()
+	}
+	fieldRows.Close()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := source.QueryContext(ctx, acquisitionSelect)
 	if err != nil {
 		return nil, err

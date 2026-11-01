@@ -64,8 +64,8 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
 	} else {
 		for _, word := range words {
 			pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
-			where += ` AND (title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=items.id AND t.tag LIKE ? ESCAPE '\'))`
-			args = append(args, pattern, pattern, pattern, pattern, pattern, pattern)
+			where += ` AND (title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=items.id AND t.tag LIKE ? ESCAPE '\') OR EXISTS(SELECT 1 FROM item_field_values v WHERE v.item_id=items.id AND v.value_json LIKE ? ESCAPE '\'))`
+			args = append(args, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
 		}
 	}
 	switch params.Get("missing") {

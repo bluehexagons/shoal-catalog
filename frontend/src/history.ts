@@ -4,6 +4,8 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
   const titles: Record<string, string> = {
     created: "Item added",
     updated: "Item details updated",
+    "tags updated": "Tags updated",
+    "custom fields updated": "Custom fields updated",
     archived: "Item archived",
     "lot split": "Lot split into copies",
     "split from lot": "Created from a lot",

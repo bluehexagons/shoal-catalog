@@ -72,13 +72,15 @@ location inside another from the item form, or change its parent in collection
 management. Inventory filters include items in child locations. Empty locations
 can be removed after moving any children; full archives retain the hierarchy.
 
+Use **Custom collection fields** in a collection to define text, number, date, yes/no, URL, and choice fields. Edit values in each item’s drawer; inventory search includes their values. Field types and choice lists remain fixed, while fields can be renamed or retired without losing values. Split copies inherit their values.
+
 Item forms support reusable entry templates and **Save and add another**. Select current inventory records to review and apply a bulk status/location change atomically. Unsaved forms warn before dismissal or navigation; interrupted item and listing drafts can be recovered from browser session storage in the same tab. Explicit discard and sign-out clear recovered drafts.
 
-**Import & export** supports CSV and Shoal items JSON. CSV imports offer column mapping, row previews, validation, duplicate skipping or deliberate copies, and retry-safe commits. If an import response is lost, use **Retry pending import** to confirm that same batch before starting another. New location names are created in the destination collection. Filtered inventory exports are available as CSV and JSON and include tags (CSV uses a JSON array in the tags column). Record interchange excludes photos and transaction history; use full archives for complete backups. See the [private testing guide](docs/PRIVATE_TESTING.md) for workflows, migration notes, and interchange limits.
+**Import & export** supports CSV and Shoal items JSON. CSV imports offer column mapping, row previews, validation, duplicate skipping or deliberate copies, and retry-safe commits. If an import response is lost, use **Retry pending import** to confirm that same batch before starting another. New location names are created in the destination collection. Filtered inventory exports are available as CSV and JSON and include tags and populated custom fields (CSV uses JSON arrays in the tags and customFields columns). Import checks field types and choices against the destination before committing. Full archives also preserve definitions without values. Record interchange excludes photos and transaction history; use full archives for complete backups. See the [private testing guide](docs/PRIVATE_TESTING.md) for workflows, migration notes, and interchange limits.
 
 ## Current scope
 
-The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text; user-defined field schemas and typed validation are still future work. Collaborator roles, provider lookups, marketplace publishing, and trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text. Collaborator roles, provider lookups, marketplace publishing, and trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
 
 ### Photo batches and saved views
 

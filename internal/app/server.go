@@ -29,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 9
+const schemaVersion = 10
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -149,6 +149,11 @@ func Run() error {
 	mux.HandleFunc("GET /api/locations", s.auth(s.allLocations))
 	mux.HandleFunc("PATCH /api/locations/{id}", s.auth(s.editLocation))
 	mux.HandleFunc("DELETE /api/locations/{id}", s.auth(s.editLocation))
+	mux.HandleFunc("GET /api/collections/{id}/fields", s.auth(s.collectionFields))
+	mux.HandleFunc("POST /api/collections/{id}/fields", s.auth(s.collectionFields))
+	mux.HandleFunc("PATCH /api/fields/{id}", s.auth(s.editCustomField))
+	mux.HandleFunc("GET /api/items/{id}/fields", s.auth(s.itemCustomFields))
+	mux.HandleFunc("PUT /api/items/{id}/fields", s.auth(s.itemCustomFields))
 	mux.HandleFunc("GET /api/collections/{id}/items", s.auth(s.items))
 	mux.HandleFunc("POST /api/collections/{id}/items", s.auth(s.items))
 	mux.HandleFunc("GET /api/collections/{id}/locations", s.auth(s.locations))
@@ -349,7 +354,13 @@ func migrate(db *sql.DB) error {
 		version = 8
 	}
 	if version < 9 {
-		return migrateSearch(db)
+		if err := migrateSearch(db); err != nil {
+			return err
+		}
+		version = 9
+	}
+	if version < 10 {
+		return migrateCustomFields(db)
 	}
 	return nil
 }

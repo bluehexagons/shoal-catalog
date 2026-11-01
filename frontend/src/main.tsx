@@ -25,6 +25,7 @@ import { Acquisitions } from "./acquisitions";
 import { DuplicateReview } from "./duplicates";
 import { SplitLot } from "./split-lot";
 import { TagsPanel } from "./tags";
+import { FieldDefinitions, FieldValues } from "./custom-fields";
 import { SalesLedger } from "./ledger";
 import { PrintTools } from "./print-sheet";
 import { PhotoEntry } from "./photo-entry";
@@ -953,6 +954,8 @@ function App() {
   const [drawerPurchaseDirty, setDrawerPurchaseDirty] = useState(false);
   const [photoDirty, setPhotoDirty] = useState(false);
   const [tagsDirty, setTagsDirty] = useState(false);
+  const [fieldValuesDirty, setFieldValuesDirty] = useState(false);
+  const [fieldDefsDirty, setFieldDefsDirty] = useState(false);
   const [listingDirty, setListingDirty] = useState(false),
     [salesDirty, setSalesDirty] = useState(false);
   const [organizationDirty, setOrganizationDirty] = useState(false);
@@ -999,6 +1002,8 @@ function App() {
       salesDirty ||
       photoDirty ||
       tagsDirty ||
+      fieldValuesDirty ||
+      fieldDefsDirty ||
       purchaseDirty ||
       drawerPurchaseDirty ||
       auxiliaryDirty,
@@ -1013,6 +1018,8 @@ function App() {
       setDrawerPurchaseDirty(false);
       setPhotoDirty(false);
       setTagsDirty(false);
+      setFieldValuesDirty(false);
+      setFieldDefsDirty(false);
       setNewCollectionName("");
       setNewCollectionDescription("");
       setNewLocationName("");
@@ -2280,6 +2287,13 @@ function App() {
                 }}
               />
             )}
+            {active && (
+              <FieldDefinitions
+                key={`definitions-${active.id}-${formRevision}`}
+                collectionId={active.id}
+                onDirtyChange={setFieldDefsDirty}
+              />
+            )}
             <div className="toolbar">
               <label className="search">
                 <span className="sr-only">Search items</span>
@@ -2865,12 +2879,37 @@ function App() {
                         </div>
                       ))}
                   </dl>
+                  <FieldValues
+                    key={`fields-${selected.id}-${formRevision}`}
+                    collectionId={selected.collectionId}
+                    itemId={selected.id}
+                    archived={Boolean(selected.archivedAt)}
+                    disabled={
+                      busy ||
+                      listingDirty ||
+                      salesDirty ||
+                      photoDirty ||
+                      drawerPurchaseDirty ||
+                      tagsDirty
+                    }
+                    onDirtyChange={setFieldValuesDirty}
+                    onBusyChange={setBusy}
+                    onChanged={async () => {
+                      setHistoryRevision((old) => old + 1);
+                      await refreshItems();
+                    }}
+                  />
                   <TagsPanel
                     key={`tags-${selected.id}-${formRevision}`}
                     itemId={selected.id}
                     archived={Boolean(selected.archivedAt)}
                     disabled={
-                      busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                      busy ||
+                      listingDirty ||
+                      salesDirty ||
+                      photoDirty ||
+                      drawerPurchaseDirty ||
+                      fieldValuesDirty
                     }
                     onDirtyChange={setTagsDirty}
                     onBusyChange={setBusy}
@@ -2888,7 +2927,8 @@ function App() {
                       salesDirty ||
                       photoDirty ||
                       drawerPurchaseDirty ||
-                      tagsDirty
+                      tagsDirty ||
+                      fieldValuesDirty
                     }
                     onOpen={openGuardedItem}
                     onChanged={async () => {
@@ -2898,7 +2938,14 @@ function App() {
                   />
                   <Acquisitions
                     refresh={dataRevision}
-                    disabled={busy || listingDirty || salesDirty || photoDirty || tagsDirty}
+                    disabled={
+                      busy ||
+                      listingDirty ||
+                      salesDirty ||
+                      photoDirty ||
+                      tagsDirty ||
+                      fieldValuesDirty
+                    }
                     key={`purchase-${selected.id}-${formRevision}`}
                     onBusyChange={setBusy}
                     itemIds={selected.archivedAt ? [] : [selected.id]}
@@ -2944,7 +2991,8 @@ function App() {
                           salesDirty ||
                           photoDirty ||
                           drawerPurchaseDirty ||
-                          tagsDirty
+                          tagsDirty ||
+                          fieldValuesDirty
                         }
                         disabled={
                           busy ||
@@ -2952,7 +3000,8 @@ function App() {
                           salesDirty ||
                           photoDirty ||
                           drawerPurchaseDirty ||
-                          tagsDirty
+                          tagsDirty ||
+                          fieldValuesDirty
                         }
                         onChanged={async () => {
                           await openItem(selected.id);
@@ -2965,7 +3014,12 @@ function App() {
                         key={`photos-${formRevision}`}
                         itemId={selected.id}
                         disabled={
-                          busy || listingDirty || salesDirty || drawerPurchaseDirty || tagsDirty
+                          busy ||
+                          listingDirty ||
+                          salesDirty ||
+                          drawerPurchaseDirty ||
+                          tagsDirty ||
+                          fieldValuesDirty
                         }
                         onBusyChange={setBusy}
                         onDirtyChange={setPhotoDirty}
@@ -2980,7 +3034,12 @@ function App() {
                     <>
                       <ListingPanel
                         disabled={
-                          salesDirty || photoDirty || drawerPurchaseDirty || tagsDirty || busy
+                          salesDirty ||
+                          photoDirty ||
+                          drawerPurchaseDirty ||
+                          tagsDirty ||
+                          fieldValuesDirty ||
+                          busy
                         }
                         onBusyChange={setBusy}
                         key={`form-${formRevision}`}
@@ -3078,7 +3137,12 @@ function App() {
                   />
                   <SalesPanel
                     disabled={
-                      listingDirty || photoDirty || drawerPurchaseDirty || tagsDirty || busy
+                      listingDirty ||
+                      photoDirty ||
+                      drawerPurchaseDirty ||
+                      tagsDirty ||
+                      fieldValuesDirty ||
+                      busy
                     }
                     onBusyChange={setBusy}
                     key={`sales-${formRevision}`}
