@@ -1594,7 +1594,9 @@ function App() {
         <div className="auth-card">
           <div className="brand auth-brand">
             <BrandMark />
-            <span>Shoal Catalog</span>
+            <span className="brand-wordmark">
+              Shoal Catalog<small>Personal collections</small>
+            </span>
           </div>
           <h1>{session.configured ? "Sign in" : "Set up your catalog"}</h1>
           <p className="muted">
@@ -1652,7 +1654,9 @@ function App() {
       <aside className="sidebar">
         <button className="brand brand-button" onClick={() => navigate("overview")}>
           <BrandMark />
-          <span>Shoal Catalog</span>
+          <span className="brand-wordmark">
+            Shoal Catalog<small>Personal collections</small>
+          </span>
         </button>
         <div className="nav-label">Workspace</div>
         <nav aria-label="Main navigation">

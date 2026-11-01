@@ -2,36 +2,36 @@
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
   color-scheme: light;
-  --canvas: #f2f5f3;
-  --surface: #fffefb;
+  --canvas: #f2ede3;
+  --surface: #fffcf5;
   --input: #fff;
-  --soft: #e7eeeb;
-  --strong: #d8e8e3;
-  --ink: #18383c;
-  --muted: #526f73;
-  --line: #cddedb;
-  --control-line: #78999b;
-  --accent: #136f77;
-  --accent-strong: #07555d;
-  --accent-wash: #deeee9;
-  --button-bg: #0e6268;
-  --button-hover: #0a535a;
+  --soft: #ebe6da;
+  --strong: #dce7de;
+  --ink: #203b3a;
+  --muted: #5c6c66;
+  --line: #d9d2c2;
+  --control-line: #8d9c91;
+  --accent: #326d68;
+  --accent-strong: #24534e;
+  --accent-wash: #e2ece4;
+  --button-bg: #285e57;
+  --button-hover: #194b46;
   --button-ink: #fff;
-  --warm: #865f29;
-  --warm-wash: #f7ebd5;
-  --warm-surface: #fff9ee;
-  --warm-line: #d9bd8e;
-  --violet: #654f80;
-  --violet-wash: #f0edf5;
-  --violet-surface: #f9f6ff;
-  --violet-line: #c4b4d9;
-  --accent-surface: #f0f9f6;
-  --sidebar: #123d45;
-  --sidebar-ink: #eaf6f3;
-  --sidebar-muted: #aecbc9;
-  --sidebar-warm: #e4c18a;
-  --sidebar-violet: #d7c5e6;
-  --sidebar-teal: #9fe4dc;
+  --warm: #805b31;
+  --warm-wash: #f3e5cd;
+  --warm-surface: #faf2e3;
+  --warm-line: #d3bc97;
+  --violet: #596c72;
+  --violet-wash: #e8edeb;
+  --violet-surface: #f4f7f3;
+  --violet-line: #c2d0c8;
+  --accent-surface: #eff5ed;
+  --sidebar: #173e3c;
+  --sidebar-ink: #f4f0e4;
+  --sidebar-muted: #bccdc1;
+  --sidebar-warm: #dfc294;
+  --sidebar-violet: #c1d3c8;
+  --sidebar-teal: #a8d7c6;
   --danger: #a8483d;
   --danger-wash: #fff0eb;
   --scrim: rgb(4 24 29 / 48%);
@@ -2087,5 +2087,241 @@ body:has(dialog:modal) {
   }
   .sidebar nav > .nav-link span {
     min-width: 0;
+  }
+}
+
+/* A quiet field-catalog treatment: paper, ink, and contour-like tidal lines. */
+@media screen {
+  body {
+    background: var(--canvas);
+  }
+  h1,
+  .brand,
+  .collection-card strong,
+  .drawer-head h2 {
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-weight: 600;
+  }
+  h1 {
+    font-size: clamp(2.35rem, 3.5vw, 3.3rem);
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+  }
+  .brand {
+    font-size: 1.28rem;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .brand-wordmark {
+    display: grid;
+    gap: 0.34rem;
+  }
+  .brand-wordmark small {
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.57rem;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    font-weight: 750;
+    color: var(--sidebar-muted);
+  }
+  .auth-brand .brand-wordmark small {
+    color: var(--muted);
+  }
+  .brand svg {
+    color: var(--sidebar-teal);
+  }
+  .auth-brand svg {
+    color: var(--accent);
+  }
+  .sidebar {
+    background-color: var(--sidebar);
+    background-image:
+      linear-gradient(180deg, transparent 46%, var(--sidebar) 90%), url("/tide-lines.svg");
+    background-repeat: no-repeat;
+    background-position:
+      center bottom,
+      35% bottom;
+    background-size:
+      auto,
+      630px auto;
+    border-right: 1px solid rgb(255 255 255 / 12%);
+  }
+  .sidebar .brand {
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid rgb(241 235 216 / 22%);
+    margin-bottom: 1.9rem;
+  }
+  .nav-link {
+    border-radius: 5px;
+  }
+  .nav-link.current {
+    background: rgb(242 233 209 / 13%);
+  }
+  .nav-heading {
+    border-top: 1px solid rgb(241 235 216 / 13%);
+    padding-top: 1.2rem;
+    margin-top: 1.3rem;
+  }
+  .page {
+    padding-top: clamp(2.4rem, 4.6vw, 4.5rem);
+  }
+  .page-head {
+    min-height: 126px;
+    padding-bottom: 1.8rem;
+    border-bottom: 1px solid var(--page-line);
+  }
+  .page-head::after {
+    width: 100%;
+    height: 1px;
+    bottom: -5px;
+    border-radius: 0;
+    background: var(--page-line);
+    opacity: 0.55;
+  }
+  .page-head > div {
+    position: relative;
+    z-index: 1;
+  }
+  .page-head::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    right: 4%;
+    top: -2.3rem;
+    width: min(45%, 430px);
+    height: 150px;
+    background: url("/tide-lines.svg") center / contain no-repeat;
+    opacity: 0.43;
+    mask-image: linear-gradient(to right, transparent, black 32%, black 80%, transparent);
+  }
+  .page-head > .button {
+    position: relative;
+    z-index: 1;
+  }
+  .eyebrow {
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
+    font-size: 0.65rem;
+    letter-spacing: 0.18em;
+  }
+  .eyebrow::before {
+    content: "";
+    display: inline-block;
+    width: 1.4rem;
+    height: 1px;
+    vertical-align: middle;
+    background: currentColor;
+    margin-right: 0.55rem;
+  }
+  .panel {
+    border-radius: 8px;
+    box-shadow: 0 2px 7px rgb(57 51 36 / 3%);
+  }
+  .collection-grid {
+    gap: 1.15rem;
+  }
+  .collection-card {
+    position: relative;
+    border-radius: 7px;
+    min-height: 210px;
+    padding: 1.4rem;
+    box-shadow: 0 4px 14px rgb(57 51 36 / 4%);
+  }
+  .collection-card::after {
+    content: "";
+    position: absolute;
+    left: 1.4rem;
+    right: 1.4rem;
+    bottom: 3.45rem;
+    height: 1px;
+    background: var(--collection-line);
+    opacity: 0.75;
+  }
+  .collection-glyph {
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+  }
+  .collection-card strong {
+    font-size: 1.3rem;
+    line-height: 1.2;
+  }
+  .card-foot {
+    padding-top: 1.55rem;
+    text-transform: uppercase;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+  }
+  .button {
+    border-radius: 6px;
+  }
+  .field input,
+  .field select,
+  .field textarea,
+  .search input {
+    border-radius: 5px;
+  }
+  .inventory-table,
+  .item-card {
+    border-radius: 7px;
+  }
+  .inventory-table-head {
+    letter-spacing: 0.12em;
+  }
+  .auth-shell {
+    background:
+      url("/tide-lines.svg") center 20% / min(1100px, 100%) auto no-repeat,
+      var(--canvas);
+  }
+  .auth-card {
+    border-radius: 10px;
+    border-top: 4px solid var(--accent);
+  }
+  .drawer-head {
+    background: var(--accent-surface);
+  }
+  .drawer-head h2 {
+    font-size: 1.75rem;
+  }
+  @media (max-width: 800px) {
+    .sidebar {
+      background-size:
+        auto,
+        520px auto;
+    }
+    .sidebar .brand {
+      border-bottom: 0;
+      padding-bottom: 0;
+      margin-bottom: 0.9rem;
+    }
+    .sidebar nav {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .sidebar nav > .nav-link {
+      width: auto;
+      flex: 1 1 30%;
+      min-width: 0;
+    }
+    .sidebar nav > .nav-link:last-child {
+      grid-column: auto;
+      grid-row: auto;
+    }
+    .collection-nav {
+      flex: 0 0 100%;
+    }
+    .page-head {
+      min-height: 100px;
+    }
+  }
+  @media (max-width: 560px) {
+    .page-head::before {
+      width: 58%;
+      opacity: 0.25;
+    }
+    .sidebar nav > .nav-link {
+      font-size: 0.73rem;
+    }
   }
 }
