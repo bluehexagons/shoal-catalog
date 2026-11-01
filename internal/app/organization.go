@@ -132,6 +132,17 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		var oldParent string
+		if err = tx.QueryRowContext(r.Context(), `SELECT COALESCE((SELECT parent_id FROM location_parents WHERE location_id=?),'')`, lid).Scan(&oldParent); err != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		if old != name || (parent != nil && *parent != oldParent) {
+			if err = preserveLocationHistory(r.Context(), tx, lid); err != nil {
+				fail(w, 500, "could not preserve location history")
+				return
+			}
+		}
 		if parent != nil {
 			_, err = tx.ExecContext(r.Context(), `DELETE FROM location_parents WHERE location_id=?`, lid)
 			if err == nil && *parent != "" {
@@ -157,10 +168,29 @@ func (s *Server) editLocation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// Legacy movement events store location IDs. Preserve their labels as a snapshot
-// when a referenced location is removed; snapshots survive archive imports unchanged.
+// Legacy movement events store location IDs. Snapshot affected paths before a
+// location or an ancestor changes; snapshots survive archive imports unchanged.
 func preserveLocationHistory(ctx context.Context, tx *sql.Tx, lid string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.detail FROM events e JOIN items i ON i.id=e.item_id WHERE e.type='moved' AND i.collection_id=(SELECT collection_id FROM locations WHERE id=?)`, lid)
+	affected := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE descendants(id) AS (SELECT ? UNION SELECT p.location_id FROM location_parents p JOIN descendants d ON p.parent_id=d.id) SELECT id FROM descendants`, lid)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var location string
+		if err = rows.Scan(&location); err != nil {
+			break
+		}
+		affected[location] = true
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT e.id,e.detail FROM events e JOIN items i ON i.id=e.item_id WHERE e.type='moved' AND i.collection_id=(SELECT collection_id FROM locations WHERE id=?)`, lid)
 	if err != nil {
 		return err
 	}
@@ -172,7 +202,7 @@ func preserveLocationHistory(ctx context.Context, tx *sql.Tx, lid string) error 
 			break
 		}
 		from, to, ok := strings.Cut(detail, " -> ")
-		if ok && (from == lid || to == lid) {
+		if ok && (affected[from] || affected[to]) {
 			movements = append(movements, movement{eid, from, to})
 		}
 	}

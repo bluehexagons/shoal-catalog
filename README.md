@@ -70,7 +70,7 @@ Use **Manage collection & locations** inside a collection to edit its name and d
 Locations can be nested, for example a pocket inside a binder page. Create a
 location inside another from the item form, or change its parent in collection
 management. Inventory filters include items in child locations. Empty locations
-can be removed after moving any children; full archives retain the hierarchy.
+can be removed after moving any children; movement history keeps the earlier path when a location or ancestor is renamed, moved, or removed. Full archives retain the hierarchy.
 
 Use **Custom collection fields** in a collection to define text, number, date, yes/no, URL, and choice fields. Edit values in each item’s drawer; inventory search includes their values. Field types and choice lists remain fixed, while fields can be renamed or retired without losing values. Split copies inherit their values.
 

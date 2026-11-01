@@ -67,3 +67,19 @@ func TestRemovedNestedLocationKeepsFullHistoryPath(t *testing.T) {
 		t.Fatal(kind, detail, err)
 	}
 }
+
+func TestRenamingOrMovingAncestorPreservesEarlierMovementPath(t *testing.T) {
+	for _, change := range []string{`{"name":"Renamed","parentId":""}`, `{"name":"Binder","parentId":"other"}`} {
+		s, item := historyItem(t)
+		if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'),('other','c','Shelf'); INSERT INTO location_parents VALUES('child','root'); INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
+			t.Fatal(err)
+		}
+		if w := callItem(s, s.editLocation, "PATCH", "/", "root", change); w.Code != 204 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var kind, detail string
+		if err := s.db.QueryRow(`SELECT type,detail FROM events WHERE id='move'`).Scan(&kind, &detail); err != nil || kind != "location changed" || !strings.Contains(detail, "Binder / Pocket") {
+			t.Fatal(kind, detail, err)
+		}
+	}
+}
