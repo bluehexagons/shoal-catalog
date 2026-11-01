@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const maxTransferRows = 1000
@@ -25,22 +26,28 @@ type transferField struct {
 	Value   json.RawMessage `json:"value"`
 }
 
+type transferLocation struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type transferRecord struct {
-	Title        string            `json:"title"`
-	Kind         string            `json:"kind"`
-	Condition    string            `json:"condition"`
-	Status       string            `json:"status"`
-	Quantity     int               `json:"quantity"`
-	SKU          string            `json:"sku"`
-	Currency     string            `json:"currency"`
-	AskingPrice  *int64            `json:"askingPriceMinor"`
-	Cost         *int64            `json:"costMinor"`
-	Location     string            `json:"location"`
-	Notes        string            `json:"notes"`
-	Details      map[string]string `json:"details"`
-	Archived     bool              `json:"archived"`
-	Tags         []string          `json:"tags,omitempty"`
-	CustomFields []transferField   `json:"customFields,omitempty"`
+	Title        string             `json:"title"`
+	Kind         string             `json:"kind"`
+	Condition    string             `json:"condition"`
+	Status       string             `json:"status"`
+	Quantity     int                `json:"quantity"`
+	SKU          string             `json:"sku"`
+	Currency     string             `json:"currency"`
+	AskingPrice  *int64             `json:"askingPriceMinor"`
+	Cost         *int64             `json:"costMinor"`
+	Location     string             `json:"location"`
+	LocationPath []transferLocation `json:"locationPath,omitempty"`
+	Notes        string             `json:"notes"`
+	Details      map[string]string  `json:"details"`
+	Archived     bool               `json:"archived"`
+	Tags         []string           `json:"tags,omitempty"`
+	CustomFields []transferField    `json:"customFields,omitempty"`
 }
 type transferInput struct {
 	RequestID    string            `json:"requestId"`
@@ -68,7 +75,7 @@ type transferPreview struct {
 	Digest     string            `json:"digest"`
 }
 
-var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived", "tags", "customFields"}
+var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived", "tags", "customFields", "locationPath"}
 
 func decodeTransfer(w http.ResponseWriter, r *http.Request) (transferInput, bool) {
 	var input transferInput
@@ -151,6 +158,25 @@ func normalizeTransfer(record *transferRecord) string {
 	record.Location = strings.TrimSpace(record.Location)
 	if len(record.Location) > 100 {
 		return "location is too long"
+	}
+	if len(record.LocationPath) > 1000 {
+		return "location path is too deep"
+	}
+	seenLocations := map[string]bool{}
+	for i := range record.LocationPath {
+		segment := &record.LocationPath[i]
+		segment.Name = strings.TrimSpace(segment.Name)
+		if segment.ID == "" || len(segment.ID) > 64 || strings.ContainsFunc(segment.ID, unicode.IsControl) || segment.Name == "" || len(segment.Name) > 100 || seenLocations[segment.ID] {
+			return "invalid location path"
+		}
+		seenLocations[segment.ID] = true
+	}
+	if len(record.LocationPath) > 0 {
+		leaf := record.LocationPath[len(record.LocationPath)-1].Name
+		if record.Location != "" && record.Location != leaf {
+			return "location and location path do not match"
+		}
+		record.Location = leaf
 	}
 	if message := normalizeTags(record.Tags); message != "" {
 		return message
@@ -317,6 +343,11 @@ func parseTransfer(input transferInput) (transferPreview, error) {
 					row.Error = "custom fields must be a JSON array"
 				}
 			}
+			if value := strings.TrimSpace(get("locationPath")); value != "" {
+				if json.Unmarshal([]byte(value), &row.Item.LocationPath) != nil {
+					row.Error = "location path must be a JSON array"
+				}
+			}
 			if row.Item.Details == nil {
 				row.Item.Details = map[string]string{}
 			}
@@ -396,6 +427,23 @@ func prepareTransfer(tx *sql.Tx, input transferInput, uid string) (transferPrevi
 	rows.Close()
 	if err != nil {
 		return preview, err
+	}
+	pathDefinitions := map[string]string{}
+	for index := range preview.Rows {
+		row := &preview.Rows[index]
+		if row.Error != "" {
+			continue
+		}
+		parent := ""
+		for _, segment := range row.Item.LocationPath {
+			definition, _ := json.Marshal([]string{parent, segment.Name})
+			if previous, ok := pathDefinitions[segment.ID]; ok && previous != string(definition) {
+				row.Error = "inconsistent location path"
+				break
+			}
+			pathDefinitions[segment.ID] = string(definition)
+			parent = segment.ID
+		}
 	}
 	definitions := map[string]CustomField{}
 	rows, err = tx.Query(customFieldSelect+` WHERE collection_id=?`, input.CollectionID)
@@ -537,18 +585,19 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "fix invalid rows before importing")
 		return
 	}
-	locations := map[string]string{}
-	rows, err := tx.QueryContext(r.Context(), `SELECT id,name FROM locations WHERE collection_id=? ORDER BY id`, input.CollectionID)
+	children := map[string][]string{}
+	rows, err := tx.QueryContext(r.Context(), `SELECT l.id,l.name,COALESCE(p.parent_id,'') FROM locations l LEFT JOIN location_parents p ON p.location_id=l.id WHERE l.collection_id=? ORDER BY l.id`, input.CollectionID)
 	if err != nil {
 		fail(w, 500, "database error")
 		return
 	}
 	for rows.Next() {
-		var lid, name string
-		if err = rows.Scan(&lid, &name); err != nil {
+		var lid, name, parent string
+		if err = rows.Scan(&lid, &name, &parent); err != nil {
 			break
 		}
-		locations[name] = lid
+		key := parent + "\x00" + name
+		children[key] = append(children[key], lid)
 	}
 	if err == nil {
 		err = rows.Err()
@@ -558,6 +607,8 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
+	importedLocations := map[string]string{}
+	claimedLocations := map[string]bool{}
 	fieldIDs := map[string]string{}
 	rows, err = tx.QueryContext(r.Context(), `SELECT id,name FROM custom_fields WHERE collection_id=?`, input.CollectionID)
 	if err != nil {
@@ -589,14 +640,55 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		}
 		record := row.Item
 		lid := ""
-		if record.Location != "" {
-			lid = locations[record.Location]
-			if lid == "" {
+		if len(record.LocationPath) > 0 {
+			for _, segment := range record.LocationPath {
+				mapped := importedLocations[segment.ID]
+				if mapped == "" {
+					key := lid + "\x00" + segment.Name
+					for _, candidate := range children[key] {
+						if candidate == segment.ID && !claimedLocations[candidate] {
+							mapped = candidate
+							break
+						}
+					}
+					if mapped == "" {
+						for _, candidate := range children[key] {
+							if !claimedLocations[candidate] {
+								mapped = candidate
+								break
+							}
+						}
+					}
+					if mapped == "" {
+						mapped = id()
+						if _, err = tx.ExecContext(r.Context(), `INSERT INTO locations(id,collection_id,name) VALUES(?,?,?)`, mapped, input.CollectionID, segment.Name); err != nil {
+							break
+						}
+						if lid != "" {
+							if _, err = tx.ExecContext(r.Context(), `INSERT INTO location_parents VALUES(?,?)`, mapped, lid); err != nil {
+								break
+							}
+						}
+						children[key] = append(children[key], mapped)
+					}
+					importedLocations[segment.ID] = mapped
+					claimedLocations[mapped] = true
+				}
+				lid = mapped
+			}
+			if err != nil {
+				break
+			}
+		} else if record.Location != "" {
+			key := "\x00" + record.Location
+			if len(children[key]) > 0 {
+				lid = children[key][0]
+			} else {
 				lid = id()
 				if _, err = tx.ExecContext(r.Context(), `INSERT INTO locations(id,collection_id,name) VALUES(?,?,?)`, lid, input.CollectionID, record.Location); err != nil {
 					break
 				}
-				locations[record.Location] = lid
+				children[key] = append(children[key], lid)
 			}
 		}
 		iid := id()
@@ -683,18 +775,20 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "choose CSV or JSON")
 		return
 	}
-	locations := map[string]string{}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT l.id,l.name FROM locations l JOIN collections c ON c.id=l.collection_id WHERE c.owner_id=?`, uid)
+	type locationNode struct{ name, parent, collection string }
+	nodes := map[string]locationNode{}
+	rows, err := s.db.QueryContext(r.Context(), `SELECT l.id,l.name,COALESCE(p.parent_id,''),l.collection_id FROM locations l JOIN collections c ON c.id=l.collection_id LEFT JOIN location_parents p ON p.location_id=l.id WHERE c.owner_id=?`, uid)
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
 	}
 	for rows.Next() {
-		var lid, name string
-		if err = rows.Scan(&lid, &name); err != nil {
+		var lid string
+		var node locationNode
+		if err = rows.Scan(&lid, &node.name, &node.parent, &node.collection); err != nil {
 			break
 		}
-		locations[lid] = name
+		nodes[lid] = node
 	}
 	if err == nil {
 		err = rows.Err()
@@ -703,6 +797,26 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
+	}
+	locationPathsByID := map[string][]transferLocation{}
+	for lid, node := range nodes {
+		path := []transferLocation{}
+		seen := map[string]bool{}
+		current := lid
+		for current != "" {
+			next, ok := nodes[current]
+			if !ok || next.collection != node.collection || seen[current] || len(path) >= 1000 {
+				fail(w, 500, "invalid location hierarchy")
+				return
+			}
+			seen[current] = true
+			path = append(path, transferLocation{ID: current, Name: next.name})
+			current = next.parent
+		}
+		for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
+			path[i], path[j] = path[j], path[i]
+		}
+		locationPathsByID[lid] = path
 	}
 	tagsByItem := map[string][]string{}
 	rows, err = s.db.QueryContext(r.Context(), `SELECT t.item_id,t.tag FROM item_tags t JOIN items i ON i.id=t.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY t.tag COLLATE NOCASE,t.tag`, uid)
@@ -767,10 +881,20 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		quantity := item.Quantity
+		cost := item.Cost
 		if item.Remaining > 0 {
 			quantity = item.Remaining
+			basisUnits := item.Quantity - item.Transferred
+			if basisUnits < item.Remaining || basisUnits <= 0 {
+				err = errors.New("invalid remaining stock")
+				break
+			}
+			if cost != nil && item.Remaining < basisUnits {
+				amount := *cost * int64(item.Remaining) / int64(basisUnits)
+				cost = &amount
+			}
 		}
-		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: item.Cost, Location: locations[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil, Tags: tagsByItem[item.ID], CustomFields: fieldsByItem[item.ID]})
+		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: cost, Location: nodes[item.LocationID].name, LocationPath: locationPathsByID[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil, Tags: tagsByItem[item.ID], CustomFields: fieldsByItem[item.ID]})
 	}
 	if err == nil {
 		err = rows.Err()
@@ -799,7 +923,8 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		details, _ := json.Marshal(record.Details)
 		tags, _ := json.Marshal(record.Tags)
 		fields, _ := json.Marshal(record.CustomFields)
-		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived), string(tags), string(fields)}
+		path, _ := json.Marshal(record.LocationPath)
+		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived), string(tags), string(fields), string(path)}
 		for index := range values {
 			values[index] = spreadsheetText(values[index])
 		}

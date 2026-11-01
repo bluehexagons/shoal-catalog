@@ -188,7 +188,7 @@ func preserveLocationHistory(ctx context.Context, tx *sql.Tx, lid string) error 
 			return "No location", nil
 		}
 		var value string
-		err := tx.QueryRowContext(ctx, `SELECT name FROM locations WHERE id=?`, id).Scan(&value)
+		err := tx.QueryRowContext(ctx, locationPaths+` SELECT path FROM paths WHERE id=?`, id).Scan(&value)
 		if err == sql.ErrNoRows {
 			return "Unknown location", nil
 		}

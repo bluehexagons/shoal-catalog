@@ -28,6 +28,7 @@ const fields: [string, string][] = [
   ["askingPrice", "Asking price"],
   ["cost", "Acquisition cost"],
   ["location", "Location"],
+  ["locationPath", "Location path JSON array"],
   ["notes", "Notes"],
   ["details", "Details JSON"],
   ["tags", "Tags JSON array"],

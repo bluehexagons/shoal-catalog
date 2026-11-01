@@ -5,6 +5,7 @@ import { moneyLabel, moneyText, parseMoney } from "./money";
 import { describeEvent } from "./history";
 import { api } from "./api";
 import { Field, Pagination } from "./ui";
+import { locationLabel } from "./location-label";
 import type {
   Theme,
   Session,
@@ -2023,7 +2024,7 @@ function App() {
                               (collection) => collection.id === location.collectionId,
                             )?.name
                           }{" "}
-                          / {location.path || location.name}
+                          / {locationLabel(location, allLocations)}
                         </option>
                       ))}
                   </select>
@@ -2348,7 +2349,7 @@ function App() {
                   <option value="none">No location</option>
                   {locations.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {location.path || location.name}
+                      {locationLabel(location, locations)}
                     </option>
                   ))}
                 </select>
@@ -2657,7 +2658,7 @@ function App() {
                         <option value="">No location</option>
                         {locations.map((location) => (
                           <option key={location.id} value={location.id}>
-                            {location.path || location.name}
+                            {locationLabel(location, locations)}
                           </option>
                         ))}
                       </select>
@@ -2696,7 +2697,7 @@ function App() {
                           <option value="">Top level</option>
                           {locations.map((place) => (
                             <option key={place.id} value={place.id}>
-                              {place.path || place.name}
+                              {locationLabel(place, locations)}
                             </option>
                           ))}
                         </select>
@@ -2869,9 +2870,12 @@ function App() {
                     <div>
                       <dt>Location</dt>
                       <dd>
-                        {locations.find((l) => l.id === selected.locationId)?.path ||
-                          locations.find((l) => l.id === selected.locationId)?.name ||
-                          "—"}
+                        {selected.locationId
+                          ? locationLabel(
+                              locations.find((l) => l.id === selected.locationId),
+                              locations,
+                            )
+                          : "—"}
                       </dd>
                     </div>
                     <div>

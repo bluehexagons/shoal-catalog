@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
 import { Field } from "./ui";
+import { locationLabel } from "./location-label";
 import { printGroups } from "./print-groups";
 import type { Item, Location, Collection } from "./types";
 export function PrintTools({
@@ -52,7 +53,10 @@ export function PrintTools({
     }
   }
   const place = (i: Item) =>
-    `${collections.find((c) => c.id === i.collectionId)?.name ?? "Collection"} / ${locations.find((l) => l.id === i.locationId)?.path || locations.find((l) => l.id === i.locationId)?.name || "Unassigned"}`;
+    `${collections.find((c) => c.id === i.collectionId)?.name ?? "Collection"} / ${locationLabel(
+      locations.find((l) => l.id === i.locationId),
+      locations,
+    )}`;
   const places = items
     ? Array.from(new Set(items.map((i) => i.locationId)))
         .filter(Boolean)
@@ -185,7 +189,7 @@ export function PrintTools({
                         alt={`QR code for ${location.name}`}
                       />
                       <div>
-                        <strong>{location.path || location.name}</strong>
+                        <strong>{locationLabel(location, locations)}</strong>
                         <p>{collections.find((c) => c.id === location.collectionId)?.name}</p>
                         <small>{location.id}</small>
                       </div>

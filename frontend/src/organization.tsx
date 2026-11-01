@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { locationLabel } from "./location-label";
 import { Field } from "./ui";
 import type { Collection, Location } from "./types";
 
@@ -119,7 +120,7 @@ export function OrganizationPanel({
                 );
               }}
             >
-              <Field label={`Location ${location.name}`}>
+              <Field label={`Location ${locationLabel(location, locations)}`}>
                 <input
                   value={names[location.id] ?? location.name}
                   onChange={(event) => setNames({ ...names, [location.id]: event.target.value })}
@@ -127,7 +128,7 @@ export function OrganizationPanel({
                   maxLength={100}
                 />
               </Field>
-              <Field label={`Inside location for ${location.name}`}>
+              <Field label={`Inside location for ${locationLabel(location, locations)}`}>
                 <select
                   value={parents[location.id] ?? location.parentId ?? ""}
                   onChange={(event) =>
@@ -139,7 +140,7 @@ export function OrganizationPanel({
                     .filter((place) => place.id !== location.id)
                     .map((place) => (
                       <option key={place.id} value={place.id}>
-                        {place.path || place.name}
+                        {locationLabel(place, locations)}
                       </option>
                     ))}
                 </select>

@@ -53,3 +53,17 @@ func TestLocationHierarchyFilteringCyclesAndArchive(t *testing.T) {
 		t.Fatal("archive lost hierarchy", w.Body.String())
 	}
 }
+
+func TestRemovedNestedLocationKeepsFullHistoryPath(t *testing.T) {
+	s, item := historyItem(t)
+	if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'); INSERT INTO location_parents VALUES('child','root'); INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := callItem(s, s.editLocation, "DELETE", "/", "child", ""); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var kind, detail string
+	if err := s.db.QueryRow(`SELECT type,detail FROM events WHERE id='move'`).Scan(&kind, &detail); err != nil || kind != "location changed" || !strings.Contains(detail, "Binder / Pocket") {
+		t.Fatal(kind, detail, err)
+	}
+}

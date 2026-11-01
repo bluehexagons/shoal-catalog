@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
+import { locationLabel } from "./location-label";
 import { Field } from "./ui";
 import type { Location, Collection } from "./types";
 export function BulkTools({
@@ -74,7 +75,7 @@ export function BulkTools({
             {locations.map((place) => (
               <option key={place.id} value={place.id}>
                 {collections.find((collection) => collection.id === place.collectionId)?.name} /{" "}
-                {place.name}
+                {locationLabel(place, locations)}
               </option>
             ))}
           </select>

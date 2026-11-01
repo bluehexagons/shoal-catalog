@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { locationLabel } from "./location-label";
 import { moneyLabel } from "./money";
 import { Pagination, Field } from "./ui";
 import type { Collection, Item, Location } from "./types";
@@ -77,7 +78,12 @@ export function DuplicateReview({
           <dt>SKU</dt>
           <dd>{item.sku || "—"}</dd>
           <dt>Location</dt>
-          <dd>{locations.find((l) => l.id === item.locationId)?.name || "Unassigned"}</dd>
+          <dd>
+            {locationLabel(
+              locations.find((l) => l.id === item.locationId),
+              locations,
+            )}
+          </dd>
           <dt>Condition</dt>
           <dd>{item.condition || "—"}</dd>
           <dt>Stock / original quantity</dt>

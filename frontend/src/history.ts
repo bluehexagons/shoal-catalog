@@ -1,6 +1,9 @@
 export type HistoryEvent = { id: string; type: string; detail: string; createdAt: string };
 
-export function describeEvent(event: HistoryEvent, locations: { id: string; name: string }[]) {
+export function describeEvent(
+  event: HistoryEvent,
+  locations: { id: string; name: string; path?: string }[],
+) {
   const titles: Record<string, string> = {
     created: "Item added",
     updated: "Item details updated",
@@ -41,7 +44,9 @@ export function describeEvent(event: HistoryEvent, locations: { id: string; name
     const [from, to] = event.detail.split(" -> ");
     const name = (id: string | undefined) =>
       id
-        ? (locations.find((location) => location.id === id)?.name ?? "Unknown location")
+        ? locations.find((location) => location.id === id)?.path ||
+          locations.find((location) => location.id === id)?.name ||
+          "Unknown location"
         : "No location";
     return { title: "Location changed", detail: `${name(from)} → ${name(to)}` };
   }

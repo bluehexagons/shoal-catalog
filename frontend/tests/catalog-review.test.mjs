@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { photoSelectionError } from "../src/photo-selection.ts";
+import { locationLabel } from "../src/location-label.ts";
 import { printGroups } from "../src/print-groups.ts";
 
 test("photo batches validate combined size and accept the exact byte limit", () => {
@@ -42,4 +43,15 @@ test("pick lists retain separate physical locations with identical display names
     ["i1", "i4"],
   );
   assert.equal(groups.flatMap((group) => group.items).length, items.length);
+});
+
+test("location choices distinguish identical paths without changing unique labels", () => {
+  const locations = [
+    { id: "one", collectionId: "a", name: "Pocket", path: "Binder / Pocket" },
+    { id: "two", collectionId: "a", name: "Pocket", path: "Binder / Pocket" },
+    { id: "three", collectionId: "a", name: "Pocket", path: "Box / Pocket" },
+  ];
+  assert.equal(locationLabel(locations[0], locations), "Binder / Pocket · one");
+  assert.equal(locationLabel(locations[1], locations), "Binder / Pocket · two");
+  assert.equal(locationLabel(locations[2], locations), "Box / Pocket");
 });
