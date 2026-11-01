@@ -77,7 +77,12 @@ func (s *Server) bulkItems(w http.ResponseWriter, r *http.Request) {
 				fail(w, 500, "database error")
 				return
 			}
-			remaining = total - sold - transferred
+			var traded int
+			if err = tx.QueryRowContext(r.Context(), activeTradeUnits, iid).Scan(&traded); err != nil {
+				fail(w, 500, "database error")
+				return
+			}
+			remaining = total - sold - transferred - traded
 			if status == "sold" || status == "traded" {
 				remaining = 0
 			} else if remaining <= 0 {

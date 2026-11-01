@@ -81,6 +81,15 @@ func (s *Server) restoreItem(w http.ResponseWriter, r *http.Request) {
 	// Retrying a successful restore does not add another history event. Restoring
 	// only removes the archive flag: stock, sale records, and listing state stay intact.
 	if archived.Valid {
+		var returned int
+		if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM trade_incoming i JOIN trades t ON t.id=i.trade_id WHERE i.item_id=? AND t.reversed_at<>''`, iid).Scan(&returned); err != nil {
+			fail(w, 500, "database error")
+			return
+		}
+		if returned != 0 {
+			fail(w, 409, "this item was returned when its trade was reversed")
+			return
+		}
 		if _, err = tx.ExecContext(r.Context(), `UPDATE items SET archived_at=NULL WHERE id=?`, iid); err == nil {
 			err = insertEvent(r.Context(), tx, iid, "restored", "")
 		}

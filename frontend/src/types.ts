@@ -95,6 +95,7 @@ export type View =
   | "account"
   | "transfer"
   | "ledger"
+  | "trades"
   | "acquisitions"
   | "duplicates";
 export type ImportResult = {

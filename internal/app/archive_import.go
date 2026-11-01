@@ -425,6 +425,10 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 	if err != nil {
 		return result, err
 	}
+	tradeIDs, err := mergeTrades(ctx, source, tx, ownerID, items)
+	if err != nil {
+		return result, err
+	}
 	rows, err = source.QueryContext(ctx, `SELECT item_id,type,detail,created_at FROM events ORDER BY created_at,rowid`)
 	if err != nil {
 		return result, err
@@ -441,6 +445,14 @@ func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (Impo
 		}
 		if eventType == "split from lot" {
 			detail = items[detail]
+		}
+		if eventType == "trade given" || eventType == "trade received" || eventType == "trade reversed" {
+			mapped, ok := tradeIDs[detail]
+			if !ok {
+				err = errors.New("archive event has no trade")
+				break
+			}
+			detail = mapped
 		}
 		if eventType == "purchase linked" {
 			detail = purchases[detail]

@@ -60,13 +60,18 @@ func (s *Server) reverseSale(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "database error")
 		return
 	}
-	if archived.Valid || status == "traded" || remaining != total-sold-transferred || remaining+sale.Quantity > total-transferred {
+	var traded int
+	if err = tx.QueryRowContext(r.Context(), activeTradeUnits, item.ID).Scan(&traded); err != nil {
+		fail(w, 500, "database error")
+		return
+	}
+	if archived.Valid || remaining != total-sold-transferred-traded || remaining+sale.Quantity > total-transferred-traded {
 		fail(w, 409, "item stock or status changed; review it before reversing this sale")
 		return
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err = tx.ExecContext(r.Context(), `INSERT INTO sale_reversals(sale_id,reason,created_at) VALUES(?,?,?)`, sale.ID, input.Reason, now)
-	if status == "sold" {
+	if status == "sold" || status == "traded" {
 		status = sale.PriorStatus
 		if status != "available" && status != "reserved" {
 			status = "owned"

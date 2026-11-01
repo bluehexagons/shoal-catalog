@@ -78,9 +78,15 @@ Item forms support reusable entry templates and **Save and add another**. Select
 
 **Import & export** supports CSV and Shoal items JSON. CSV imports offer column mapping, row previews, validation, duplicate skipping or deliberate copies, and retry-safe commits. If an import response is lost, use **Retry pending import** to confirm that same batch before starting another. New location names are created in the destination collection. Filtered inventory exports are available as CSV and JSON and include tags and populated custom fields (CSV uses JSON arrays in the tags and customFields columns). Import checks field types and choices against the destination before committing. Full archives also preserve definitions without values. Record interchange excludes photos and transaction history; use full archives for complete backups. See the [private testing guide](docs/PRIVATE_TESTING.md) for workflows, migration notes, and interchange limits.
 
+## Trades
+
+Use **Trades** to record given inventory, newly received items, and an optional cash adjustment as one transaction. Each outgoing line captures the available quantity shown when selected; if stock changes, review the trade and try again. Received items start with unknown cost unless you enter a recorded cost, and cash is not allocated automatically. A retry after an interrupted response uses the same trade ID, avoiding duplicate stock changes.
+
+A trade can be reversed once with a reason. Given quantities return to stock and received item records are archived. Reversal requires all received units to be available and outgoing stock to be consistent; reverse later sales or trades and restore archived records first. Returned records cannot be restored after reversal. Ended listings stay ended. Full archives retain trade history and support reversal after archive import.
+
 ## Current scope
 
-The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text. Collaborator roles, provider lookups, marketplace publishing, and trade accounting are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
+The current app supports a single owner and manual cataloguing. Card and game detail fields are stored as searchable text. Collaborator roles, provider lookups, and marketplace publishing are also planned. Record a separate item for each distinct physical copy; use quantity for interchangeable units. The design documents in [docs](docs/README.md) describe the longer-term contracts and roadmap.
 
 ### Photo batches and saved views
 

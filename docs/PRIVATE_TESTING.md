@@ -6,9 +6,9 @@ and release packaging remain deferred until the owner has used and tested the ap
 ## Updating an existing local installation
 
 Download a full archive before starting the updated service. The service migrates
-SQLite through schema 10 automatically, preserving existing records and
+SQLite through schema 11 automatically, preserving existing records and
 photo cover order. Use matching frontend assets and backend code. Earlier binaries
-cannot open schema 10; rolling back requires the pre-update archive and the older
+cannot open schema 11; rolling back requires the pre-update archive and the older
 binary. No archive format change is required, and older archives can still be
 imported or restored with the updated service.
 

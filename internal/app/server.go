@@ -29,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 10
+const schemaVersion = 11
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -185,6 +185,10 @@ func Run() error {
 	mux.HandleFunc("GET /api/duplicates", s.auth(s.duplicates))
 	mux.HandleFunc("POST /api/duplicates/intentional", s.auth(s.intentionalCopies))
 	mux.HandleFunc("DELETE /api/duplicates/intentional", s.auth(s.intentionalCopies))
+	mux.HandleFunc("GET /api/trades", s.auth(s.trades))
+	mux.HandleFunc("POST /api/trades", s.auth(s.trades))
+	mux.HandleFunc("GET /api/trades/{id}", s.auth(s.trade))
+	mux.HandleFunc("POST /api/trades/{id}/reverse", s.auth(s.reverseTrade))
 	mux.HandleFunc("GET /api/sales", s.auth(s.ledger))
 	mux.HandleFunc("POST /api/print", s.auth(s.printItems))
 	mux.HandleFunc("GET /api/items/{id}/qr", s.auth(s.qrCode))
@@ -360,7 +364,13 @@ func migrate(db *sql.DB) error {
 		version = 9
 	}
 	if version < 10 {
-		return migrateCustomFields(db)
+		if err := migrateCustomFields(db); err != nil {
+			return err
+		}
+		version = 10
+	}
+	if version < 11 {
+		return migrateTrades(db)
 	}
 	return nil
 }
@@ -1010,11 +1020,16 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "database error")
 			return
 		}
-		if i.Quantity < soldUnits+transferred {
-			fail(w, 400, "quantity cannot be less than recorded sales and split units")
+		var tradedUnits int
+		if e = tx.QueryRowContext(r.Context(), activeTradeUnits, iid).Scan(&tradedUnits); e != nil {
+			fail(w, 500, "database error")
 			return
 		}
-		remaining := i.Quantity - soldUnits - transferred
+		if i.Quantity < soldUnits+transferred+tradedUnits {
+			fail(w, 400, "quantity cannot be less than recorded sales, trades, and split units")
+			return
+		}
+		remaining := i.Quantity - soldUnits - transferred - tradedUnits
 		if i.Status == "sold" || i.Status == "traded" {
 			remaining = 0
 		} else if remaining == 0 {

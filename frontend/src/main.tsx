@@ -27,6 +27,7 @@ import { SplitLot } from "./split-lot";
 import { TagsPanel } from "./tags";
 import { FieldDefinitions, FieldValues } from "./custom-fields";
 import { SalesLedger } from "./ledger";
+import { Trades } from "./trades";
 import { PrintTools } from "./print-sheet";
 import { PhotoEntry } from "./photo-entry";
 import { SavedViews, defaultFilters } from "./saved-views";
@@ -956,6 +957,7 @@ function App() {
   const [tagsDirty, setTagsDirty] = useState(false);
   const [fieldValuesDirty, setFieldValuesDirty] = useState(false);
   const [fieldDefsDirty, setFieldDefsDirty] = useState(false);
+  const [tradeDirty, setTradeDirty] = useState(false);
   const [listingDirty, setListingDirty] = useState(false),
     [salesDirty, setSalesDirty] = useState(false);
   const [organizationDirty, setOrganizationDirty] = useState(false);
@@ -1004,6 +1006,7 @@ function App() {
       tagsDirty ||
       fieldValuesDirty ||
       fieldDefsDirty ||
+      tradeDirty ||
       purchaseDirty ||
       drawerPurchaseDirty ||
       auxiliaryDirty,
@@ -1020,6 +1023,7 @@ function App() {
       setTagsDirty(false);
       setFieldValuesDirty(false);
       setFieldDefsDirty(false);
+      setTradeDirty(false);
       setNewCollectionName("");
       setNewCollectionDescription("");
       setNewLocationName("");
@@ -1705,6 +1709,13 @@ function App() {
             <span>Duplicate review</span>
           </button>
           <button
+            className={`nav-link nav-inventory${view === "trades" ? " current" : ""}`}
+            onClick={() => navigate("trades")}
+          >
+            <Icon name="sale" />
+            <span>Trades</span>
+          </button>
+          <button
             className={`nav-link nav-inventory${view === "ledger" ? " current" : ""}`}
             onClick={() => navigate("ledger")}
           >
@@ -1904,6 +1915,19 @@ function App() {
           />
         )}
         {view === "ledger" && <SalesLedger refresh={dataRevision} onOpen={openGuardedItem} />}
+        {view === "trades" && (
+          <Trades
+            key={`trades-${owner}-${formRevision}`}
+            owner={owner}
+            collections={collections}
+            onDirtyChange={setTradeDirty}
+            onOpen={openGuardedItem}
+            onChanged={async () => {
+              await refreshItems();
+              await refreshCollections();
+            }}
+          />
+        )}
         {view === "inventory" && (
           <div className="page inventory-page" data-view="inventory">
             <div className="page-head">
