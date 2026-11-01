@@ -3,6 +3,8 @@ import { api } from "./api";
 import { Field } from "./ui";
 export type InventoryFilters = {
   q: string;
+  tag: string;
+  search: string;
   status: string;
   kind: string;
   collection: string;
@@ -14,6 +16,8 @@ export type InventoryFilters = {
 };
 export const defaultFilters: InventoryFilters = {
   q: "",
+  tag: "",
+  search: "",
   status: "",
   kind: "",
   collection: "",

@@ -30,6 +30,7 @@ const fields: [string, string][] = [
   ["location", "Location"],
   ["notes", "Notes"],
   ["details", "Details JSON"],
+  ["tags", "Tags JSON array"],
   ["detail:franchise", "Game / franchise"],
   ["detail:set", "Set"],
   ["detail:cardNumber", "Card number"],

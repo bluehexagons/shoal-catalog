@@ -31,6 +31,7 @@ type transferRecord struct {
 	Notes       string            `json:"notes"`
 	Details     map[string]string `json:"details"`
 	Archived    bool              `json:"archived"`
+	Tags        []string          `json:"tags,omitempty"`
 }
 type transferInput struct {
 	RequestID    string            `json:"requestId"`
@@ -58,7 +59,7 @@ type transferPreview struct {
 	Digest     string            `json:"digest"`
 }
 
-var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived"}
+var transferColumns = []string{"title", "kind", "condition", "status", "quantity", "sku", "currency", "askingPrice", "cost", "location", "notes", "details", "archived", "tags"}
 
 func decodeTransfer(w http.ResponseWriter, r *http.Request) (transferInput, bool) {
 	var input transferInput
@@ -141,6 +142,9 @@ func normalizeTransfer(record *transferRecord) string {
 	record.Location = strings.TrimSpace(record.Location)
 	if len(record.Location) > 100 {
 		return "location is too long"
+	}
+	if message := normalizeTags(record.Tags); message != "" {
+		return message
 	}
 	item := recordItem(*record)
 	if message := validateItemFields(&item); message != "" {
@@ -272,6 +276,11 @@ func parseTransfer(input transferInput) (transferPreview, error) {
 			if value := get("details"); strings.TrimSpace(value) != "" {
 				if json.Unmarshal([]byte(value), &row.Item.Details) != nil {
 					row.Error = "details must be a JSON object of text fields"
+				}
+			}
+			if value := strings.TrimSpace(get("tags")); value != "" {
+				if json.Unmarshal([]byte(value), &row.Item.Tags) != nil {
+					row.Error = "tags must be a JSON array of strings"
 				}
 			}
 			if row.Item.Details == nil {
@@ -504,6 +513,13 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,details_json,sku,asking_price_minor,cost_minor,currency,archived_at) VALUES(?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?)`, iid, input.CollectionID, iid, record.Title, record.Kind, record.Condition, record.Status, lid, record.Notes, record.Quantity, remaining, now, string(details), record.SKU, record.AskingPrice, record.Cost, record.Currency, archived)
 		if err == nil {
+			for _, tag := range record.Tags {
+				if _, err = tx.ExecContext(r.Context(), `INSERT INTO item_tags(item_id,tag) VALUES(?,?)`, iid, tag); err != nil {
+					break
+				}
+			}
+		}
+		if err == nil {
 			err = insertEvent(r.Context(), tx, iid, "imported", record.Title)
 		}
 		if err != nil {
@@ -571,6 +587,27 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "export unavailable")
 		return
 	}
+	tagsByItem := map[string][]string{}
+	rows, err = s.db.QueryContext(r.Context(), `SELECT t.item_id,t.tag FROM item_tags t JOIN items i ON i.id=t.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY t.tag COLLATE NOCASE,t.tag`, uid)
+	if err != nil {
+		fail(w, 500, "export unavailable")
+		return
+	}
+	for rows.Next() {
+		var iid, tag string
+		if err = rows.Scan(&iid, &tag); err != nil {
+			break
+		}
+		tagsByItem[iid] = append(tagsByItem[iid], tag)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		fail(w, 500, "export unavailable")
+		return
+	}
 	rows, err = s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT 10001`, args...)
 	if err != nil {
 		fail(w, 500, "export unavailable")
@@ -587,7 +624,7 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		if item.Remaining > 0 {
 			quantity = item.Remaining
 		}
-		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: item.Cost, Location: locations[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil})
+		records = append(records, transferRecord{Title: item.Title, Kind: item.Kind, Condition: item.Condition, Status: item.Status, Quantity: quantity, SKU: item.SKU, Currency: item.Currency, AskingPrice: item.AskingPrice, Cost: item.Cost, Location: locations[item.LocationID], Notes: item.Notes, Details: item.Details, Archived: item.ArchivedAt != nil, Tags: tagsByItem[item.ID]})
 	}
 	if err == nil {
 		err = rows.Err()
@@ -614,7 +651,8 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 	_ = writer.Write(append(append([]string{}, transferColumns...), "_shoal_csv"))
 	for _, record := range records {
 		details, _ := json.Marshal(record.Details)
-		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived)}
+		tags, _ := json.Marshal(record.Tags)
+		values := []string{record.Title, record.Kind, record.Condition, record.Status, strconv.Itoa(record.Quantity), record.SKU, record.Currency, csvMoney(record.AskingPrice), csvMoney(record.Cost), record.Location, record.Notes, string(details), strconv.FormatBool(record.Archived), string(tags)}
 		for index := range values {
 			values[index] = spreadsheetText(values[index])
 		}

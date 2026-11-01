@@ -10,6 +10,30 @@ import (
 
 func (s *Server) mergeCatalogTools(ctx context.Context, source *sql.DB, tx *sql.Tx, uid, loaded string, collections, locations, items map[string]string) (map[string]string, error) {
 	purchases := map[string]string{}
+	tagRows, err := source.QueryContext(ctx, `SELECT item_id,tag FROM item_tags`)
+	if err != nil {
+		return nil, err
+	}
+	for tagRows.Next() {
+		var oldID, tag string
+		if err = tagRows.Scan(&oldID, &tag); err != nil {
+			break
+		}
+		if items[oldID] == "" {
+			err = fmt.Errorf("missing tagged item")
+			break
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO item_tags(item_id,tag) VALUES(?,?)`, items[oldID], tag); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = tagRows.Err()
+	}
+	tagRows.Close()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := source.QueryContext(ctx, acquisitionSelect)
 	if err != nil {
 		return nil, err

@@ -29,7 +29,7 @@ import (
 )
 
 const maxUpload = 10 << 20
-const schemaVersion = 8
+const schemaVersion = 9
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -154,6 +154,8 @@ func Run() error {
 	mux.HandleFunc("GET /api/collections/{id}/locations", s.auth(s.locations))
 	mux.HandleFunc("POST /api/collections/{id}/locations", s.auth(s.locations))
 	mux.HandleFunc("GET /api/items/{id}", s.auth(s.item))
+	mux.HandleFunc("GET /api/items/{id}/tags", s.auth(s.itemTags))
+	mux.HandleFunc("PUT /api/items/{id}/tags", s.auth(s.itemTags))
 	mux.HandleFunc("PUT /api/items/{id}", s.auth(s.item))
 	mux.HandleFunc("DELETE /api/items/{id}", s.auth(s.item))
 	mux.HandleFunc("POST /api/items/{id}/restore", s.auth(s.restoreItem))
@@ -341,7 +343,13 @@ func migrate(db *sql.DB) error {
 		version = 7
 	}
 	if version < 8 {
-		return migrateLocations(db)
+		if err := migrateLocations(db); err != nil {
+			return err
+		}
+		version = 8
+	}
+	if version < 9 {
+		return migrateSearch(db)
 	}
 	return nil
 }

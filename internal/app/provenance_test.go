@@ -102,6 +102,9 @@ func TestPurchaseReceiptsAndExtendedArchiveRoundTrip(t *testing.T) {
 	if *item.Cost != 301 {
 		t.Fatal(item.Cost)
 	}
+	if w := callItem(s, s.itemTags, "PUT", "/", item.ID, `{"tags":["Imported foil"]}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
 	ids := splitCall(t, s, item, "22222222-2222-4222-8222-222222222222", 2, 201)
 	var form bytes.Buffer
 	writer := multipart.NewWriter(&form)
@@ -145,11 +148,16 @@ func TestPurchaseReceiptsAndExtendedArchiveRoundTrip(t *testing.T) {
 	if err != nil || result.Items != 4 {
 		t.Fatal(result, err)
 	}
-	for table, want := range map[string]int{"acquisitions": 1, "acquisition_items": 3, "receipts": 1, "item_splits": 2, "duplicate_decisions": 1, "saved_views": 1} {
+	for table, want := range map[string]int{"acquisitions": 1, "acquisition_items": 3, "receipts": 1, "item_splits": 2, "duplicate_decisions": 1, "saved_views": 1, "item_tags": 3} {
 		var count int
 		if err := target.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil || count != want {
 			t.Fatal(table, count, err)
 		}
+	}
+	w = improvementCall(t, target, target.inventory, "GET", "/?search=fulltext&q=imported+foil", nil, 200)
+	var importedPage inventoryPage
+	if err := json.Unmarshal(w.Body.Bytes(), &importedPage); err != nil || importedPage.Total != 3 {
+		t.Fatal(w.Body.String(), err)
 	}
 	var importedReceipt, importedChild, importedSource, viewFilters string
 	target.db.QueryRow(`SELECT id FROM receipts`).Scan(&importedReceipt)

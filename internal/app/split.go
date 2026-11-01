@@ -80,6 +80,9 @@ func (s *Server) splitLot(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = tx.ExecContext(r.Context(), `INSERT INTO items(id,collection_id,family_id,title,kind,condition,status,location_id,notes,quantity,remaining_quantity,created_at,details_json,cost_minor,currency) SELECT ?,collection_id,COALESCE(NULLIF(family_id,''),id),title,kind,condition,status,location_id,notes,1,1,?,details_json,?,currency FROM items WHERE id=?`, child, now, cost, item.ID)
 		if err == nil {
+			_, err = tx.ExecContext(r.Context(), `INSERT INTO item_tags(item_id,tag) SELECT ?,tag FROM item_tags WHERE item_id=?`, child, item.ID)
+		}
+		if err == nil {
 			_, err = tx.ExecContext(r.Context(), `INSERT INTO item_splits VALUES(?,?,?,?)`, child, item.ID, cost, now)
 		}
 		if err == nil {

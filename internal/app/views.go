@@ -15,13 +15,13 @@ type savedView struct {
 
 func validView(v *savedView, uid string) bool {
 	v.Name = strings.TrimSpace(v.Name)
-	if v.Name == "" || len(v.Name) > 100 || len(v.Filters) > 9 {
+	if v.Name == "" || len(v.Name) > 100 || len(v.Filters) > 11 {
 		return false
 	}
 	p := url.Values{}
 	for k, value := range v.Filters {
 		switch k {
-		case "q", "status", "kind", "collection", "listing", "archived", "location", "sort", "missing":
+		case "q", "status", "kind", "collection", "listing", "archived", "location", "sort", "missing", "tag", "search":
 		default:
 			return false
 		}

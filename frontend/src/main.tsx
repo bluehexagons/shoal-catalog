@@ -24,6 +24,7 @@ import type {
 import { Acquisitions } from "./acquisitions";
 import { DuplicateReview } from "./duplicates";
 import { SplitLot } from "./split-lot";
+import { TagsPanel } from "./tags";
 import { SalesLedger } from "./ledger";
 import { PrintTools } from "./print-sheet";
 import { PhotoEntry } from "./photo-entry";
@@ -951,6 +952,7 @@ function App() {
   const [purchaseDirty, setPurchaseDirty] = useState(false);
   const [drawerPurchaseDirty, setDrawerPurchaseDirty] = useState(false);
   const [photoDirty, setPhotoDirty] = useState(false);
+  const [tagsDirty, setTagsDirty] = useState(false);
   const [listingDirty, setListingDirty] = useState(false),
     [salesDirty, setSalesDirty] = useState(false);
   const [organizationDirty, setOrganizationDirty] = useState(false);
@@ -996,6 +998,7 @@ function App() {
       listingDirty ||
       salesDirty ||
       photoDirty ||
+      tagsDirty ||
       purchaseDirty ||
       drawerPurchaseDirty ||
       auxiliaryDirty,
@@ -1009,9 +1012,11 @@ function App() {
       setPurchaseDirty(false);
       setDrawerPurchaseDirty(false);
       setPhotoDirty(false);
+      setTagsDirty(false);
       setNewCollectionName("");
       setNewCollectionDescription("");
       setNewLocationName("");
+      setNewLocationParent("");
       setAccountPassword("");
       setNextPassword("");
       setNextUsername(account?.username ?? "");
@@ -1925,6 +1930,22 @@ function App() {
                       onChange={(e) => updateInventoryFilter("q", e.target.value)}
                     />
                   </span>
+                </Field>
+                <Field label="Search mode">
+                  <select
+                    value={inventoryFilters.search}
+                    onChange={(e) => updateInventoryFilter("search", e.target.value)}
+                  >
+                    <option value="">Contains</option>
+                    <option value="fulltext">Full text (word prefixes)</option>
+                  </select>
+                </Field>
+                <Field label="Tag">
+                  <input
+                    maxLength={80}
+                    value={inventoryFilters.tag}
+                    onChange={(e) => updateInventoryFilter("tag", e.target.value)}
+                  />
                 </Field>
                 <Field label="Collection">
                   <select
@@ -2844,11 +2865,30 @@ function App() {
                         </div>
                       ))}
                   </dl>
+                  <TagsPanel
+                    key={`tags-${selected.id}-${formRevision}`}
+                    itemId={selected.id}
+                    archived={Boolean(selected.archivedAt)}
+                    disabled={
+                      busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                    }
+                    onDirtyChange={setTagsDirty}
+                    onBusyChange={setBusy}
+                    onChanged={async () => {
+                      setHistoryRevision((old) => old + 1);
+                      await refreshItems();
+                    }}
+                  />
                   <SplitLot
                     onBusyChange={setBusy}
                     item={selected}
                     disabled={
-                      busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                      busy ||
+                      listingDirty ||
+                      salesDirty ||
+                      photoDirty ||
+                      drawerPurchaseDirty ||
+                      tagsDirty
                     }
                     onOpen={openGuardedItem}
                     onChanged={async () => {
@@ -2858,7 +2898,7 @@ function App() {
                   />
                   <Acquisitions
                     refresh={dataRevision}
-                    disabled={busy || listingDirty || salesDirty || photoDirty}
+                    disabled={busy || listingDirty || salesDirty || photoDirty || tagsDirty}
                     key={`purchase-${selected.id}-${formRevision}`}
                     onBusyChange={setBusy}
                     itemIds={selected.archivedAt ? [] : [selected.id]}
@@ -2899,9 +2939,20 @@ function App() {
                       <PhotoManager
                         item={selected}
                         onBusyChange={setBusy}
-                        unsaved={listingDirty || salesDirty || photoDirty || drawerPurchaseDirty}
+                        unsaved={
+                          listingDirty ||
+                          salesDirty ||
+                          photoDirty ||
+                          drawerPurchaseDirty ||
+                          tagsDirty
+                        }
                         disabled={
-                          busy || listingDirty || salesDirty || photoDirty || drawerPurchaseDirty
+                          busy ||
+                          listingDirty ||
+                          salesDirty ||
+                          photoDirty ||
+                          drawerPurchaseDirty ||
+                          tagsDirty
                         }
                         onChanged={async () => {
                           await openItem(selected.id);
@@ -2913,7 +2964,9 @@ function App() {
                       <PhotoEntry
                         key={`photos-${formRevision}`}
                         itemId={selected.id}
-                        disabled={busy || listingDirty || salesDirty || drawerPurchaseDirty}
+                        disabled={
+                          busy || listingDirty || salesDirty || drawerPurchaseDirty || tagsDirty
+                        }
                         onBusyChange={setBusy}
                         onDirtyChange={setPhotoDirty}
                         onChanged={async () => {
@@ -2926,7 +2979,9 @@ function App() {
                   {!selected.archivedAt && (
                     <>
                       <ListingPanel
-                        disabled={salesDirty || photoDirty || drawerPurchaseDirty || busy}
+                        disabled={
+                          salesDirty || photoDirty || drawerPurchaseDirty || tagsDirty || busy
+                        }
                         onBusyChange={setBusy}
                         key={`form-${formRevision}`}
                         recoveryOwner={owner}
@@ -3022,7 +3077,9 @@ function App() {
                     collections={collections}
                   />
                   <SalesPanel
-                    disabled={listingDirty || photoDirty || drawerPurchaseDirty || busy}
+                    disabled={
+                      listingDirty || photoDirty || drawerPurchaseDirty || tagsDirty || busy
+                    }
                     onBusyChange={setBusy}
                     key={`sales-${formRevision}`}
                     onDirtyChange={setSalesDirty}

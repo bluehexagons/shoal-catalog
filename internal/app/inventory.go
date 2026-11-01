@@ -21,7 +21,8 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
 	collection := params.Get("collection")
 	listing := params.Get("listing")
 	location := params.Get("location")
-	if len(query) > 100 || len(kind) > 80 || len(collection) > 64 || len(listing) > 20 || len(location) > 64 {
+	tag, search := strings.TrimSpace(params.Get("tag")), params.Get("search")
+	if len(query) > 100 || len(kind) > 80 || len(collection) > 64 || len(listing) > 20 || len(location) > 64 || len(tag) > 80 || (search != "" && search != "fulltext") {
 		return "", nil, "", fmt.Errorf("invalid inventory filter")
 	}
 	if status != "" && status != "owned" && status != "available" && status != "reserved" && status != "sold" && status != "traded" {
@@ -47,10 +48,25 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
 	args := []any{uid, collection, collection, status, status, kind, kind, listing, listing, location, location, location}
 	// Each word may match a different field, so a collector can search for a
 	// card's name, edition, or notes together without knowing their field order.
-	for _, word := range strings.Fields(query) {
-		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
-		where += ` AND (title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')`
-		args = append(args, pattern, pattern, pattern, pattern, pattern)
+	if tag != "" {
+		where += ` AND EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=items.id AND t.tag=? COLLATE NOCASE)`
+		args = append(args, tag)
+	}
+	words := strings.Fields(query)
+	if search == "fulltext" && len(words) > 0 {
+		// Quote user text as FTS phrases; operators and punctuation remain data.
+		phrases := make([]string, 0, len(words))
+		for _, word := range words {
+			phrases = append(phrases, `"`+strings.ReplaceAll(word, `"`, `""`)+`"*`)
+		}
+		where += ` AND rowid IN (SELECT rowid FROM item_search WHERE item_search MATCH ?)`
+		args = append(args, strings.Join(phrases, " AND "))
+	} else {
+		for _, word := range words {
+			pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
+			where += ` AND (title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\' OR EXISTS(SELECT 1 FROM item_tags t WHERE t.item_id=items.id AND t.tag LIKE ? ESCAPE '\'))`
+			args = append(args, pattern, pattern, pattern, pattern, pattern, pattern)
+		}
 	}
 	switch params.Get("missing") {
 	case "":
