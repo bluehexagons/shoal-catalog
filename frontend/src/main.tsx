@@ -1649,6 +1649,8 @@ function App() {
       </main>
     );
 
+  const totalItems = collections.reduce((sum, collection) => sum + collection.count, 0);
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -1808,8 +1810,8 @@ function App() {
                 <p className="eyebrow">Catalog</p>
                 <h1>Overview</h1>
                 <p className="muted">
-                  {collections.length} collections ·{" "}
-                  {collections.reduce((sum, c) => sum + c.count, 0)} items
+                  {collections.length} {collections.length === 1 ? "collection" : "collections"} ·{" "}
+                  {totalItems} {totalItems === 1 ? "item" : "items"}
                 </p>
               </div>
               <button className="button primary" onClick={() => setShowCollectionForm(true)}>

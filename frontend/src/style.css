@@ -2134,17 +2134,40 @@ body:has(dialog:modal) {
     color: var(--accent);
   }
   .sidebar {
-    background-color: var(--sidebar);
-    background-image:
-      linear-gradient(180deg, transparent 46%, var(--sidebar) 90%), url("/tide-lines.svg");
-    background-repeat: no-repeat;
-    background-position:
-      center bottom,
-      35% bottom;
-    background-size:
-      auto,
-      630px auto;
+    isolation: isolate;
+    background: var(--sidebar);
     border-right: 1px solid rgb(255 255 255 / 12%);
+  }
+  .sidebar::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0;
+    height: 250px;
+    pointer-events: none;
+    background: url("/tide-lines.svg") 35% bottom / 630px auto no-repeat;
+    mask-image: radial-gradient(ellipse 50% 58% at 50% 34%, black 10%, transparent 100%);
+    opacity: 0.4;
+  }
+  .sidebar nav {
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+  .sidebar-bottom {
+    flex: none;
+  }
+  .sidebar nav :where(button, a):focus-visible {
+    outline-offset: -2px;
+  }
+  @media (min-width: 801px) {
+    .sidebar nav > .nav-link {
+      padding-inline: 0.65rem;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+      white-space: nowrap;
+    }
   }
   .sidebar .brand {
     padding-bottom: 1.5rem;
@@ -2228,6 +2251,37 @@ body:has(dialog:modal) {
     padding: 1.4rem;
     box-shadow: 0 4px 14px rgb(57 51 36 / 4%);
   }
+  .collection-card {
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .collection-card::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto auto;
+    width: 150px;
+    height: 90px;
+    pointer-events: none;
+    background: url("/shoal-contours.svg") right top / contain no-repeat;
+    opacity: 0.36;
+  }
+  .page .empty.panel {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .page .empty.panel::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0 auto;
+    width: min(45%, 260px);
+    height: 120px;
+    pointer-events: none;
+    background: url("/shoal-contours.svg") right bottom / contain no-repeat;
+    opacity: 0.3;
+  }
   .collection-card::after {
     content: "";
     position: absolute;
@@ -2286,9 +2340,13 @@ body:has(dialog:modal) {
   }
   @media (max-width: 800px) {
     .sidebar {
-      background-size:
-        auto,
-        520px auto;
+      position: relative;
+    }
+    .sidebar::before {
+      background-size: 520px auto;
+    }
+    .sidebar nav {
+      overflow: visible;
     }
     .sidebar .brand {
       border-bottom: 0;
