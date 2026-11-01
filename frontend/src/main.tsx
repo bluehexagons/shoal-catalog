@@ -2141,20 +2141,22 @@ function App() {
                 </label>
               )}
             </div>
-            {selectedIDs.length > 0 && (
-              <button
-                className="button secondary"
-                disabled={selectedIDs.length > 200}
-                onClick={() => {
-                  const ids = [...selectedIDs];
-                  navigate("acquisitions");
-                  setPurchaseIDs(ids);
-                }}
-              >
-                Link selection to a purchase
-              </button>
-            )}
-            <PrintTools ids={selectedIDs} locations={allLocations} collections={collections} />
+            <div className="inventory-selection-actions">
+              {selectedIDs.length > 0 && (
+                <button
+                  className="button secondary"
+                  disabled={selectedIDs.length > 200}
+                  onClick={() => {
+                    const ids = [...selectedIDs];
+                    navigate("acquisitions");
+                    setPurchaseIDs(ids);
+                  }}
+                >
+                  Link selection to a purchase
+                </button>
+              )}
+              <PrintTools ids={selectedIDs} locations={allLocations} collections={collections} />
+            </div>
             {selectedIDs.length > 0 && (
               <BulkTools
                 ids={selectedIDs}

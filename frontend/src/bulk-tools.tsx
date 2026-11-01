@@ -41,7 +41,9 @@ export function BulkTools({
   }
   return (
     <section className="panel bulk-tools">
-      <h3>{ids.length} selected items</h3>
+      <h3>
+        {ids.length} selected {ids.length === 1 ? "item" : "items"}
+      </h3>
       {error && (
         <p className="error" role="alert">
           {error}

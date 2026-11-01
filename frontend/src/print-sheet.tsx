@@ -66,7 +66,7 @@ export function PrintTools({
   const groups = items ? printGroups(items, collections, locations) : [];
   return (
     <>
-      <div className="photo-actions">
+      <div className="photo-actions print-actions">
         <button
           className="button secondary"
           disabled={busy || ids.length === 0 || ids.length > 200}

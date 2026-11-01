@@ -1085,8 +1085,8 @@ body:has(dialog:modal) {
 }
 .related-section .section-head,
 .photos-section .section-head,
-.listing-section > .section-title,
-.sales-section > .section-title {
+.listing-section > .panel-controls > .section-title,
+.sales-section > .panel-controls > .section-title {
   background: var(--section-surface);
   border-left: 3px solid var(--section-ink);
   border-radius: 0 8px 8px 0;
@@ -1860,7 +1860,7 @@ body:has(dialog:modal) {
 .inventory-select-row:has(> input) {
   padding-right: 0.5rem;
 }
-@media (min-width: 761px) {
+@media (min-width: 801px) {
   .inventory-select-row > .inventory-row {
     min-width: 850px;
   }
@@ -2480,6 +2480,166 @@ body:has(dialog:modal) {
     }
     .ledger-history .sale-row {
       padding: 0.9rem;
+    }
+  }
+}
+
+/* Keep the working controls and the catalog's ruled rows aligned. */
+@media screen {
+  .button {
+    max-width: 100%;
+    line-height: 1.25;
+  }
+  .button:disabled {
+    cursor: not-allowed;
+  }
+  .photo-actions .button {
+    min-height: 42px;
+    padding: 0.55rem 0.8rem;
+  }
+  .field :is(input:not([type="checkbox"]):not([type="radio"]), select),
+  .search input {
+    min-height: 42px;
+  }
+  .field select {
+    padding-right: 2rem;
+  }
+  .field input[type="file"] {
+    padding: 0.3rem;
+    color: var(--muted);
+  }
+  .field input[type="file"]::file-selector-button {
+    margin-right: 0.7rem;
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--accent-wash);
+    color: var(--accent-strong);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .field input[type="file"]:disabled::file-selector-button {
+    cursor: not-allowed;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent);
+  }
+  .print-actions {
+    margin: 0 0 1rem;
+  }
+  .inventory-actions {
+    gap: 0.6rem;
+  }
+  .inventory-selection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 1rem;
+  }
+  .inventory-selection-actions .print-actions {
+    margin: 0;
+  }
+  .inventory-selection-actions > .error {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .inventory-select-row {
+    border-bottom: 0;
+    border-top: 1px solid var(--line);
+  }
+  .inventory-select-row > .inventory-row {
+    border: 0;
+  }
+  .inventory-row:focus-visible {
+    position: relative;
+    z-index: 1;
+    outline-offset: -3px;
+  }
+  .photo-upload {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+  }
+  .photo-upload > .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+  .photo-upload > .hint,
+  .photo-upload > .error {
+    margin: 0;
+  }
+  .photo-entry-grid {
+    margin: 0;
+  }
+  .photo-entry-grid > div {
+    min-width: 0;
+  }
+  .photo-entry-grid .button {
+    margin-top: 0.4rem;
+  }
+  .drawer-body .section-head h3,
+  .drawer-body .workflow-tools > h3 {
+    margin-top: 0;
+  }
+  .drawer-body .workflow-tools > h3 {
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-size: 1.2rem;
+    font-weight: 600;
+  }
+  .drawer-body .workflow-tools > .actions,
+  .drawer-body .workflow-tools > .form-grid + .button {
+    margin-top: 0.8rem;
+  }
+  .compact-form > .button {
+    justify-self: start;
+  }
+  .organization-section .compact-form form > .form-grid {
+    margin: 1rem 0;
+  }
+  .organization-section .compact-form > h3 {
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }
+  @media (min-width: 801px) {
+    .inventory-table-head,
+    .inventory-select-row {
+      min-width: 880px;
+    }
+    .inventory-table-head,
+    .inventory-select-row > .inventory-row {
+      width: 100%;
+      padding-left: 3rem;
+      padding-right: 1rem;
+    }
+    .inventory-select-row > .inventory-row {
+      min-width: 0;
+    }
+    .inventory-select-row,
+    .inventory-select-row:has(> input) {
+      position: relative;
+      display: block;
+      padding-right: 0;
+    }
+    .inventory-select-row > input {
+      position: absolute;
+      z-index: 1;
+      left: 1rem;
+      top: 50%;
+      width: 1rem;
+      height: 1rem;
+      margin: 0;
+      transform: translateY(-50%);
+    }
+  }
+  @media (max-width: 800px) {
+    .inventory-select-row > .inventory-row {
+      min-width: 0;
+    }
+    .inventory-actions .button,
+    .print-actions .button {
+      white-space: normal;
     }
   }
 }
