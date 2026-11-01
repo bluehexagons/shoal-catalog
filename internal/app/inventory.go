@@ -40,13 +40,18 @@ func inventoryQuery(params url.Values, uid string) (string, []any, string, error
 			return "", nil, "", fmt.Errorf("archived must be true or false")
 		}
 	}
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 	where := ` WHERE ` + archiveClause + ` AND collection_id IN (SELECT id FROM collections WHERE owner_id=?)
  AND (?='' OR collection_id=?) AND (?='' OR status=?) AND (?='' OR kind=?)
- AND (?='' OR title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')
  AND (?='' OR COALESCE((SELECT state FROM listings WHERE item_id=items.id),'none')=?)
  AND (?='' OR (?='none' AND location_id IS NULL) OR location_id=?)`
-	args := []any{uid, collection, collection, status, status, kind, kind, query, pattern, pattern, pattern, pattern, pattern, listing, listing, location, location, location}
+	args := []any{uid, collection, collection, status, status, kind, kind, listing, listing, location, location, location}
+	// Each word may match a different field, so a collector can search for a
+	// card's name, edition, or notes together without knowing their field order.
+	for _, word := range strings.Fields(query) {
+		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
+		where += ` AND (title LIKE ? ESCAPE '\' OR sku LIKE ? ESCAPE '\' OR details_json LIKE ? ESCAPE '\' OR notes LIKE ? ESCAPE '\' OR kind LIKE ? ESCAPE '\')`
+		args = append(args, pattern, pattern, pattern, pattern, pattern)
+	}
 	switch params.Get("missing") {
 	case "":
 	case "photos":
