@@ -119,7 +119,11 @@ export function DuplicateReview({
           </p>
         </div>
       </div>
-      <div className="panel workflow-tools">
+      <div className="panel workflow-tools review-filters">
+        <div className="workflow-heading">
+          <h2>Compare records</h2>
+          <p className="hint">Choose which pairs to compare.</p>
+        </div>
         <Field label="Review queue">
           <select
             disabled={busy}

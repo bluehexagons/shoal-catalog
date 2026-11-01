@@ -68,7 +68,11 @@ export function SalesLedger({
           Export filtered CSV
         </a>
       </div>
-      <div className="panel workflow-tools">
+      <section className="panel workflow-tools ledger-filters">
+        <div className="workflow-heading">
+          <h2>Filter the ledger</h2>
+          <p className="hint">Narrow the records and export the same selection.</p>
+        </div>
         <div className="form-grid">
           <Field label="From (inclusive)">
             <input
@@ -95,7 +99,7 @@ export function SalesLedger({
             </select>
           </Field>
         </div>
-      </div>
+      </section>
       {error && (
         <p className="error" role="alert">
           {error}{" "}
@@ -150,7 +154,7 @@ export function SalesLedger({
             {page.sales.length === 0 ? (
               <div className="empty panel">No sales match these filters.</div>
             ) : (
-              <div className="sales-history">
+              <div className="sales-history ledger-history">
                 {page.sales.map((sale: Sale) => (
                   <div
                     className={`sale-row ${sale.reversedAt ? "reversed-sale" : ""}`}

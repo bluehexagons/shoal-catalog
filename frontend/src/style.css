@@ -58,10 +58,10 @@
   --warm-wash: #4b3e2a;
   --warm-surface: #302f2a;
   --warm-line: #796447;
-  --violet: #ccb7dc;
-  --violet-wash: #413850;
-  --violet-surface: #2a2b3a;
-  --violet-line: #6b5b79;
+  --violet: #b6d0c7;
+  --violet-wash: #304b49;
+  --violet-surface: #203a3b;
+  --violet-line: #526d67;
   --accent-surface: #1d383c;
   --sidebar: #0a1c25;
   --sidebar-ink: #eaf6f3;
@@ -93,10 +93,10 @@
     --warm-wash: #4b3e2a;
     --warm-surface: #302f2a;
     --warm-line: #796447;
-    --violet: #ccb7dc;
-    --violet-wash: #413850;
-    --violet-surface: #2a2b3a;
-    --violet-line: #6b5b79;
+    --violet: #b6d0c7;
+    --violet-wash: #304b49;
+    --violet-surface: #203a3b;
+    --violet-line: #526d67;
     --accent-surface: #1d383c;
     --sidebar: #0a1c25;
     --sidebar-ink: #eaf6f3;
@@ -2322,6 +2322,164 @@ body:has(dialog:modal) {
     }
     .sidebar nav > .nav-link {
       font-size: 0.73rem;
+    }
+  }
+}
+
+/* Record pages share the same quiet rules and paper surfaces as the catalog. */
+@media screen {
+  .page :is(.workflow-tools, .compact-form, .account-page .panel) > h2,
+  .workflow-heading h2,
+  .acquisition-tools > .section-head h2,
+  .discard-dialog h2 {
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-size: 1.35rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .workflow-heading {
+    margin-bottom: 1.2rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .workflow-heading h2 {
+    margin: 0 0 0.25rem;
+  }
+  .workflow-heading .hint {
+    margin: 0;
+  }
+  .view-tools,
+  .ledger-filters,
+  .review-filters {
+    border-top: 3px solid var(--page-line);
+  }
+  .view-tools .photo-actions {
+    margin-top: 1rem;
+  }
+  .review-filters > .hint {
+    margin: 1rem 0 0;
+  }
+  .purchase-empty {
+    margin-top: 1.3rem;
+    padding: 3rem 1rem;
+  }
+  .purchase-empty h3 {
+    color: var(--ink);
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-size: 1.25rem;
+    margin-bottom: 0.4rem;
+  }
+  .purchase-list {
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+  }
+  .purchase-list .purchase-row {
+    margin: 0;
+    padding: 1rem 1.2rem;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .purchase-list .purchase-row:last-child {
+    border-bottom: 0;
+  }
+  .purchase-list .purchase-row.current {
+    background: var(--accent-wash);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .trade-form {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .trade-form > h3 {
+    margin: 1.5rem 0 0.8rem;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--line);
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-size: 1.2rem;
+    font-weight: 600;
+  }
+  .trade-form > .hint {
+    margin-bottom: 0.8rem;
+  }
+  .trade-item-list,
+  .trade-history-list {
+    padding: 0;
+    margin: 0.8rem 0 1rem;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+  .trade-item-list li,
+  .trade-history-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  .trade-item-list .text-button {
+    flex: none;
+  }
+  .trades-page > .workflow-tools > .hint {
+    margin: 1.2rem 0 0.8rem;
+  }
+  .ledger-totals .workflow-tools {
+    background: var(--warm-surface);
+    border-color: var(--warm-line);
+  }
+  .ledger-totals .item-details {
+    gap: 0;
+  }
+  .ledger-totals .item-details dt,
+  .ledger-totals .item-details dd {
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--warm-line);
+  }
+  .ledger-history {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .ledger-history .sale-row {
+    padding: 1rem 1.2rem;
+  }
+  .ledger-history .sale-row:first-child {
+    border-top: 0;
+  }
+  .duplicate-card {
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+  }
+  .duplicate-photo {
+    background: var(--warm-surface);
+    border: 1px solid var(--warm-line);
+  }
+  .transfer-page .compact-form p {
+    margin-bottom: 0;
+  }
+  .transfer-page details {
+    background: var(--surface);
+  }
+  .transfer-page summary {
+    color: var(--accent-strong);
+    font-weight: 700;
+  }
+  @media (max-width: 650px) {
+    .workflow-heading {
+      margin-bottom: 1rem;
+    }
+    .ledger-history .sale-row {
+      padding: 0.9rem;
     }
   }
 }

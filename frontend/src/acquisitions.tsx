@@ -300,7 +300,12 @@ export function Acquisitions({
       {loading ? (
         <output>Loading purchases…</output>
       ) : page?.acquisitions.length === 0 ? (
-        <p className="muted">No purchase records yet.</p>
+        !showForm && (
+          <div className="panel empty purchase-empty">
+            <h3>No purchase records yet</h3>
+            <p>Record a purchase to keep its source and receipts together.</p>
+          </div>
+        )
       ) : (
         <div className="purchase-list">
           {page?.acquisitions.map((p) => (

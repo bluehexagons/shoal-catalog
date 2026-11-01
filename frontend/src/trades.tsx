@@ -238,7 +238,7 @@ export function Trades({
     }
   }
   return (
-    <div className="page">
+    <div className="page trades-page">
       <div className="page-head">
         <div>
           <p className="eyebrow">Collection records</p>
@@ -261,7 +261,7 @@ export function Trades({
             not consume stock twice.
           </p>
         )}
-        <fieldset disabled={busy || !!pending}>
+        <fieldset className="trade-form" disabled={busy || !!pending}>
           <div className="form-grid">
             <Field label="Trade date">
               <input type="date" value={tradeDate} onChange={(e) => setTradeDate(e.target.value)} />
@@ -318,7 +318,7 @@ export function Trades({
           </Field>
           {items && (
             <>
-              <ul>
+              <ul className="trade-item-list">
                 {items.items
                   .filter(
                     (item) =>
@@ -326,8 +326,10 @@ export function Trades({
                   )
                   .map((item) => (
                     <li key={item.id}>
-                      {item.title} {item.sku && `(${item.sku})`} · {item.remainingQuantity}{" "}
-                      available{" "}
+                      <span>
+                        {item.title} {item.sku && `(${item.sku})`} · {item.remainingQuantity}{" "}
+                        available
+                      </span>
                       <button
                         type="button"
                         className="text-button"
@@ -490,7 +492,7 @@ export function Trades({
           <p>No trades yet.</p>
         ) : (
           <>
-            <ul>
+            <ul className="trade-history-list">
               {page.trades.map((trade) => (
                 <li key={trade.id}>
                   <button className="text-button" onClick={() => void openTrade(trade.id)}>

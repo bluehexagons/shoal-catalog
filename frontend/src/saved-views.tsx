@@ -80,7 +80,11 @@ export function SavedViews({
     }
   }
   return (
-    <div className="panel workflow-tools">
+    <section className="panel workflow-tools view-tools">
+      <div className="workflow-heading">
+        <h2>Views & queues</h2>
+        <p className="hint">Return to a saved search or pick up unfinished records.</p>
+      </div>
       <div className="form-grid">
         <Field label="Saved view">
           <select
@@ -145,6 +149,6 @@ export function SavedViews({
           {error}
         </p>
       )}
-    </div>
+    </section>
   );
 }
