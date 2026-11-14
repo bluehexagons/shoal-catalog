@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon, type IconName } from "./icons";
 import { moneyLabel, moneyText, parseMoney } from "./money";
@@ -922,8 +922,6 @@ const sortOptions = [
 
 function App() {
   const deepLinkHandled = useRef(false);
-  const deepLinkOpen = useRef(openItem);
-  deepLinkOpen.current = openItem;
   const [session, setSession] = useState<Session | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -1035,6 +1033,43 @@ function App() {
       setFormRevision((old) => old + 1);
     },
   );
+  async function openItem(id: string) {
+    setListingDirty(false);
+    setSalesDirty(false);
+    setConfirmArchive(false);
+    const request = ++selectedRequest.current;
+    setSelected(null);
+    setEditor(null);
+    setError("");
+    try {
+      const item = await api<Item>(`/api/items/${id}`);
+      if (selectedRequest.current === request) {
+        setSelected(item);
+        if (activeId !== item.collectionId) {
+          const places = await api<Location[]>(`/api/collections/${item.collectionId}/locations`);
+          if (selectedRequest.current === request) setLocations(places);
+        }
+      }
+    } catch (e) {
+      if (selectedRequest.current === request)
+        setError(e instanceof Error ? e.message : "Could not load item");
+    }
+  }
+  function closeDrawer() {
+    if (busy) return;
+    guard.request(closeDrawerNow);
+  }
+  function closeDrawerNow() {
+    setListingDirty(false);
+    setSalesDirty(false);
+    setConfirmArchive(false);
+    selectedRequest.current++;
+    drawer.current?.close();
+    setSelected(null);
+    setEditor(null);
+  }
+  const openDeepLink = useEffectEvent((id: string) => openItem(id));
+  const closeDrawerOnBackdrop = useEffectEvent(() => closeDrawer());
   useEffect(() => {
     if (!owner || !editor) return;
     if (!itemDirty) {
@@ -1085,13 +1120,12 @@ function App() {
     if (!session?.authenticated || deepLinkHandled.current) return;
     deepLinkHandled.current = true;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("item")) void deepLinkOpen.current(params.get("item")!);
+    const itemId = params.get("item");
+    if (itemId) queueMicrotask(() => void openDeepLink(itemId));
   }, [session?.authenticated]);
   useEffect(() => {
     document.documentElement.dataset.theme = account?.theme ?? "auto";
   }, [account?.theme]);
-  const closeDrawerRef = useRef(closeDrawer);
-  closeDrawerRef.current = closeDrawer;
   useEffect(() => {
     const dialog = drawer.current;
     if (!drawerOpen || !dialog) return;
@@ -1104,7 +1138,7 @@ function App() {
         event.clientY < bounds.top ||
         event.clientY > bounds.bottom
       )
-        closeDrawerRef.current();
+        closeDrawerOnBackdrop();
     }
     dialog.addEventListener("click", closeOnBackdrop);
     dialog.showModal();
@@ -1298,41 +1332,6 @@ function App() {
   function openGuardedItem(id: string) {
     if (busy) return;
     guard.request(() => void openItem(id));
-  }
-  async function openItem(id: string) {
-    setListingDirty(false);
-    setSalesDirty(false);
-    setConfirmArchive(false);
-    const request = ++selectedRequest.current;
-    setSelected(null);
-    setEditor(null);
-    setError("");
-    try {
-      const item = await api<Item>(`/api/items/${id}`);
-      if (selectedRequest.current === request) {
-        setSelected(item);
-        if (activeId !== item.collectionId) {
-          const places = await api<Location[]>(`/api/collections/${item.collectionId}/locations`);
-          if (selectedRequest.current === request) setLocations(places);
-        }
-      }
-    } catch (e) {
-      if (selectedRequest.current === request)
-        setError(e instanceof Error ? e.message : "Could not load item");
-    }
-  }
-  function closeDrawer() {
-    if (busy) return;
-    guard.request(closeDrawerNow);
-  }
-  function closeDrawerNow() {
-    setListingDirty(false);
-    setSalesDirty(false);
-    setConfirmArchive(false);
-    selectedRequest.current++;
-    drawer.current?.close();
-    setSelected(null);
-    setEditor(null);
   }
   async function signIn(event: FormEvent) {
     event.preventDefault();
