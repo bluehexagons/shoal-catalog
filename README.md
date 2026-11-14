@@ -6,7 +6,7 @@ Licensed under [Apache 2.0](LICENSE).
 
 ## Run locally
 
-Requires Go 1.27.3 and Node.js 24.22.1+ within 24.x (LTS) or 26.12.1+ within 26.x (Current). The web build is served as static files by the Go service; Node is not needed at runtime.
+Requires Go 1.27.4 and Node.js 24.22.3+ within 24.x (LTS) or 26.13.1+ within 26.x (LTS). The web build is served as static files by the Go service; Node is not needed at runtime.
 
 ```bash
 npm ci --prefix frontend
