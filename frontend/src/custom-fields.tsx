@@ -26,6 +26,7 @@ export function FieldDefinitions({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const fieldsURL = `/api/collections/${collectionId}/fields`;
   const dirty =
     !!name.trim() ||
     !!choices.trim() ||
@@ -34,24 +35,25 @@ export function FieldDefinitions({
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
-  async function load(signal?: AbortSignal) {
-    const result = await api<CustomField[]>(`/api/collections/${collectionId}/fields`, { signal });
-    setFields(result);
+  async function reload() {
+    setFields(await api<CustomField[]>(fieldsURL));
   }
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal).catch((failure) => {
-      if (!controller.signal.aborted) setError(failure.message);
-    });
+    api<CustomField[]>(fieldsURL, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) setFields(result);
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setError(failure.message);
+      });
     return () => controller.abort();
-    // The component remounts when the collection changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collectionId]);
+  }, [fieldsURL]);
   async function create() {
     setBusy(true);
     setError("");
     try {
-      await api(`/api/collections/${collectionId}/fields`, {
+      await api(fieldsURL, {
         method: "POST",
         body: JSON.stringify({
           name,
@@ -67,7 +69,7 @@ export function FieldDefinitions({
       });
       setName("");
       setChoices("");
-      await load();
+      await reload();
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -87,7 +89,7 @@ export function FieldDefinitions({
         delete next[field.id];
         return next;
       });
-      await load();
+      await reload();
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
