@@ -1,6 +1,7 @@
 package app
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -105,12 +106,21 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	page := inventoryPage{Items: []Item{}, Limit: limit, Offset: offset}
-	if err = s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM items`+where, args...).Scan(&page.Total); err != nil {
+	ctx := r.Context()
+	// A concurrent write must not change the matching set between the count
+	// and the page query.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
 		fail(w, 500, "inventory unavailable")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	defer tx.Rollback()
+	page := inventoryPage{Items: []Item{}, Limit: limit, Offset: offset}
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM items`+where, args...).Scan(&page.Total); err != nil {
+		fail(w, 500, "inventory unavailable")
+		return
+	}
+	rows, err := tx.QueryContext(ctx, itemSelect+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		fail(w, 500, "inventory unavailable")
 		return
@@ -124,7 +134,7 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Items = append(page.Items, item)
 	}
-	if rows.Err() != nil {
+	if rows.Err() != nil || tx.Commit() != nil {
 		fail(w, 500, "inventory unavailable")
 		return
 	}

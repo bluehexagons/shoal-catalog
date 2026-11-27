@@ -983,10 +983,8 @@ function App() {
   const [nextPassword, setNextPassword] = useState("");
   const [archiveFile, setArchiveFile] = useState<File | null>(null);
   const selectedRequest = useRef(0);
-  const collectionRequest = useRef(0);
   const drawer = useRef<HTMLDialogElement>(null);
   const drawerOpen = Boolean(selected || editor);
-  const navigationRevision = collectionRequest.current;
 
   const active = collections.find((c) => c.id === activeId) ?? null;
   const activeLocations = allLocations.filter((location) => location.collectionId === activeId);
@@ -1159,6 +1157,12 @@ function App() {
         )
           .then((found) => {
             if (!controller.signal.aborted) {
+              if (found.offset > 0 && found.offset >= found.total) {
+                setCollectionOffset(
+                  found.total ? Math.floor((found.total - 1) / found.limit) * found.limit : 0,
+                );
+                return;
+              }
               setItems(found.items);
               setCollectionPage(found);
               setLoading(false);
@@ -1183,6 +1187,9 @@ function App() {
     collectionSort,
     collectionLocation,
     collectionOffset,
+    // Item mutations invalidate the page even when its filters stay the same.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+    dataRevision,
     view,
     session?.authenticated,
   ]);
@@ -1222,7 +1229,9 @@ function App() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [view, session?.authenticated, inventoryFilters, inventoryOffset]);
+    // Item mutations also invalidate inventory results.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [view, session?.authenticated, inventoryFilters, inventoryOffset, dataRevision]);
 
   async function act(task: () => Promise<void>) {
     if (busy) return;
@@ -1247,31 +1256,8 @@ function App() {
   }
   async function refreshItems() {
     setDataRevision((r) => r + 1);
-    if (view === "inventory") {
-      setInventoryLoading(true);
-      setInventoryFilters((old) => ({ ...old }));
-      await refreshCollections();
-      return;
-    }
-    if (!activeId) {
-      await refreshCollections();
-      return;
-    }
-    const request = collectionRequest.current;
-    const found = await api<InventoryPage>(
-      `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
-    );
-    if (collectionRequest.current === request) {
-      if (found.offset > 0 && found.offset >= found.total) {
-        setCollectionOffset(
-          found.total ? Math.floor((found.total - 1) / found.limit) * found.limit : 0,
-        );
-        setLoading(true);
-      } else {
-        setItems(found.items);
-        setCollectionPage(found);
-      }
-    }
+    if (view === "inventory") setInventoryLoading(true);
+    if (view === "collection") setLoading(true);
     await refreshCollections();
   }
   function navigate(next: View, id: string | null = null) {
@@ -1286,7 +1272,6 @@ function App() {
     setCollectionSort("newest");
     setConfirmArchive(false);
     selectedRequest.current++;
-    collectionRequest.current++;
     setSelected(null);
     setEditor(null);
     setQuery("");
@@ -2307,10 +2292,7 @@ function App() {
                 request={guard.request}
                 collection={active}
                 locations={activeLocations}
-                onSaved={async () => {
-                  if (collectionRequest.current === navigationRevision) await refreshItems();
-                  else await refreshCollections();
-                }}
+                onSaved={refreshItems}
               />
             )}
             {active && (
@@ -2329,7 +2311,6 @@ function App() {
                   value={query}
                   maxLength={100}
                   onChange={(e) => {
-                    collectionRequest.current++;
                     setQuery(e.target.value);
                     setCollectionOffset(0);
                     setCollectionPage(null);
@@ -2344,6 +2325,7 @@ function App() {
                   onChange={(event) => {
                     setCollectionLocation(event.target.value);
                     setCollectionOffset(0);
+                    setLoading(true);
                   }}
                 >
                   <option value="">All locations</option>
@@ -2361,6 +2343,7 @@ function App() {
                   onChange={(event) => {
                     setCollectionSort(event.target.value);
                     setCollectionOffset(0);
+                    setLoading(true);
                   }}
                 >
                   {sortOptions.map(([value, label]) => (
@@ -2419,7 +2402,6 @@ function App() {
               page={collectionPage}
               loading={loading}
               onPage={(offset) => {
-                collectionRequest.current++;
                 setCollectionOffset(offset);
                 setLoading(true);
               }}

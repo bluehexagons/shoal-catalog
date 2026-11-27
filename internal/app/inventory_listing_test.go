@@ -3,6 +3,7 @@ package app
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -76,6 +77,48 @@ func TestInventoryFiltersAndPagination(t *testing.T) {
 	s.listing(foreign, r)
 	if foreign.Code != 404 {
 		t.Fatalf("foreign listing visible: %d", foreign.Code)
+	}
+}
+
+func TestInventoryPageRemainsConsistentDuringUpdates(t *testing.T) {
+	s := featureServer(t)
+	s.db.SetMaxOpenConns(1)
+	_, err := s.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z');
+		INSERT INTO items(id,collection_id,title,kind,created_at) VALUES
+		('a','c','Card A','Trading card','2026-01-01T00:00:00Z'),
+		('b','c','Card B','Trading card','2026-01-01T00:00:00Z')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	writer := make(chan error, 1)
+	go func() {
+		for ctx.Err() == nil {
+			_, err := s.db.ExecContext(ctx, `UPDATE items SET archived_at=
+				CASE WHEN archived_at IS NULL THEN '2026-01-02T00:00:00Z' ELSE NULL END WHERE id='b'`)
+			if err != nil && ctx.Err() == nil {
+				writer <- err
+				return
+			}
+		}
+		writer <- nil
+	}()
+	defer func() {
+		cancel()
+		if err := <-writer; err != nil {
+			t.Error(err)
+		}
+	}()
+	for range 100 {
+		w := httptest.NewRecorder()
+		s.inventory(w, featureRequest("GET", "/api/inventory?limit=1&offset=1", nil))
+		var page inventoryPage
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != 200 {
+			t.Fatalf("inventory page: %d %s %v", w.Code, w.Body.String(), err)
+		}
+		if (page.Total != 1 && page.Total != 2) || len(page.Items) != page.Total-1 {
+			t.Fatalf("page disagrees with its count: total %d, items %d", page.Total, len(page.Items))
+		}
 	}
 }
 
