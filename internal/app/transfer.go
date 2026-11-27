@@ -775,9 +775,17 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "choose CSV or JSON")
 		return
 	}
+	// Read items and their metadata from one snapshot so concurrent edits
+	// cannot leave an export with mismatched locations, tags, or field values.
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "export unavailable")
+		return
+	}
+	defer tx.Rollback()
 	type locationNode struct{ name, parent, collection string }
 	nodes := map[string]locationNode{}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT l.id,l.name,COALESCE(p.parent_id,''),l.collection_id FROM locations l JOIN collections c ON c.id=l.collection_id LEFT JOIN location_parents p ON p.location_id=l.id WHERE c.owner_id=?`, uid)
+	rows, err := tx.QueryContext(r.Context(), `SELECT l.id,l.name,COALESCE(p.parent_id,''),l.collection_id FROM locations l JOIN collections c ON c.id=l.collection_id LEFT JOIN location_parents p ON p.location_id=l.id WHERE c.owner_id=?`, uid)
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
@@ -819,7 +827,7 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		locationPathsByID[lid] = path
 	}
 	tagsByItem := map[string][]string{}
-	rows, err = s.db.QueryContext(r.Context(), `SELECT t.item_id,t.tag FROM item_tags t JOIN items i ON i.id=t.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY t.tag COLLATE NOCASE,t.tag`, uid)
+	rows, err = tx.QueryContext(r.Context(), `SELECT t.item_id,t.tag FROM item_tags t JOIN items i ON i.id=t.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY t.tag COLLATE NOCASE,t.tag`, uid)
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
@@ -840,7 +848,7 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fieldsByItem := map[string][]transferField{}
-	rows, err = s.db.QueryContext(r.Context(), `SELECT v.item_id,f.name,f.kind,f.options_json,f.retired,v.value_json FROM item_field_values v JOIN custom_fields f ON f.id=v.field_id JOIN items i ON i.id=v.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY f.name COLLATE NOCASE,f.id`, uid)
+	rows, err = tx.QueryContext(r.Context(), `SELECT v.item_id,f.name,f.kind,f.options_json,f.retired,v.value_json FROM item_field_values v JOIN custom_fields f ON f.id=v.field_id JOIN items i ON i.id=v.item_id JOIN collections c ON c.id=i.collection_id WHERE c.owner_id=? ORDER BY f.name COLLATE NOCASE,f.id`, uid)
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
@@ -868,7 +876,7 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "export unavailable")
 		return
 	}
-	rows, err = s.db.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT 10001`, args...)
+	rows, err = tx.QueryContext(r.Context(), itemSelect+where+` ORDER BY `+order+` LIMIT 10001`, args...)
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return
@@ -900,6 +908,9 @@ func (s *Server) exportItems(w http.ResponseWriter, r *http.Request) {
 		err = rows.Err()
 	}
 	rows.Close()
+	if err == nil {
+		err = tx.Commit()
+	}
 	if err != nil {
 		fail(w, 500, "export unavailable")
 		return

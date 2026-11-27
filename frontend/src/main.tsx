@@ -932,7 +932,6 @@ function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [collectionPage, setCollectionPage] = useState<InventoryPage | null>(null);
   const [collectionOffset, setCollectionOffset] = useState(0);
-  const [locations, setLocations] = useState<Location[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [inventoryFilters, setInventoryFilters] = useState(() => ({
@@ -947,6 +946,7 @@ function App() {
   const [historyRevision, setHistoryRevision] = useState(0);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [editor, setEditor] = useState<"new" | "edit" | null>(null);
+  const [newItemCollectionId, setNewItemCollectionId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(emptyDraft);
   const [draftBase, setDraftBase] = useState(() => JSON.stringify(emptyDraft()));
   const [purchaseIDs, setPurchaseIDs] = useState<string[]>([]);
@@ -989,6 +989,11 @@ function App() {
   const navigationRevision = collectionRequest.current;
 
   const active = collections.find((c) => c.id === activeId) ?? null;
+  const activeLocations = allLocations.filter((location) => location.collectionId === activeId);
+  const drawerCollectionId = editor === "new" ? newItemCollectionId : selected?.collectionId;
+  const drawerLocations = allLocations.filter(
+    (location) => location.collectionId === drawerCollectionId,
+  );
   const owner = account?.userId ?? "";
   const itemDirty = Boolean(editor) && JSON.stringify(draft) !== draftBase;
   const auxiliaryDirty =
@@ -1037,19 +1042,14 @@ function App() {
     setListingDirty(false);
     setSalesDirty(false);
     setConfirmArchive(false);
+    resetLocationForm();
     const request = ++selectedRequest.current;
     setSelected(null);
     setEditor(null);
     setError("");
     try {
       const item = await api<Item>(`/api/items/${id}`);
-      if (selectedRequest.current === request) {
-        setSelected(item);
-        if (activeId !== item.collectionId) {
-          const places = await api<Location[]>(`/api/collections/${item.collectionId}/locations`);
-          if (selectedRequest.current === request) setLocations(places);
-        }
-      }
+      if (selectedRequest.current === request) setSelected(item);
     } catch (e) {
       if (selectedRequest.current === request)
         setError(e instanceof Error ? e.message : "Could not load item");
@@ -1063,6 +1063,7 @@ function App() {
     setListingDirty(false);
     setSalesDirty(false);
     setConfirmArchive(false);
+    resetLocationForm();
     selectedRequest.current++;
     drawer.current?.close();
     setSelected(null);
@@ -1080,10 +1081,9 @@ function App() {
       }
       return;
     }
-    const collectionId = selected?.collectionId ?? activeId;
-    if (!collectionId) return;
+    if (!drawerCollectionId) return;
     const value: RecoveredDraft = {
-      collectionId,
+      collectionId: drawerCollectionId,
       itemId: editor === "edit" ? (selected?.id ?? "") : "",
       mode: editor,
       draft,
@@ -1093,7 +1093,7 @@ function App() {
     } catch {
       /* Browser storage may be disabled. */
     }
-  }, [owner, editor, itemDirty, draft, activeId, selected]);
+  }, [owner, editor, itemDirty, draft, drawerCollectionId, selected]);
 
   useEffect(() => {
     api<Session>("/api/session")
@@ -1153,20 +1153,14 @@ function App() {
     const controller = new AbortController();
     const timer = window.setTimeout(
       () => {
-        Promise.all([
-          api<InventoryPage>(
-            `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
-            {
-              signal: controller.signal,
-            },
-          ),
-          api<Location[]>(`/api/collections/${activeId}/locations`, { signal: controller.signal }),
-        ])
-          .then(([found, places]) => {
+        api<InventoryPage>(
+          `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
+          { signal: controller.signal },
+        )
+          .then((found) => {
             if (!controller.signal.aborted) {
               setItems(found.items);
               setCollectionPage(found);
-              setLocations(places);
               setLoading(false);
             }
           })
@@ -1251,7 +1245,7 @@ function App() {
     setCollections(updatedCollections);
     setAllLocations(updatedLocations);
   }
-  async function refreshItems(id = activeId) {
+  async function refreshItems() {
     setDataRevision((r) => r + 1);
     if (view === "inventory") {
       setInventoryLoading(true);
@@ -1259,17 +1253,14 @@ function App() {
       await refreshCollections();
       return;
     }
-    if (!id) {
+    if (!activeId) {
       await refreshCollections();
       return;
     }
     const request = collectionRequest.current;
-    const [found, places] = await Promise.all([
-      api<InventoryPage>(
-        `/api/inventory?${new URLSearchParams({ collection: id, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
-      ),
-      api<Location[]>(`/api/collections/${id}/locations`),
-    ]);
+    const found = await api<InventoryPage>(
+      `/api/inventory?${new URLSearchParams({ collection: activeId, q: query, sort: collectionSort, location: collectionLocation, limit: "50", offset: String(collectionOffset) })}`,
+    );
     if (collectionRequest.current === request) {
       if (found.offset > 0 && found.offset >= found.total) {
         setCollectionOffset(
@@ -1280,7 +1271,6 @@ function App() {
         setItems(found.items);
         setCollectionPage(found);
       }
-      setLocations(places);
     }
     await refreshCollections();
   }
@@ -1305,13 +1295,12 @@ function App() {
     setError("");
     setNotice("");
     setShowCollectionForm(false);
-    setShowLocationForm(false);
+    resetLocationForm();
     setActiveId(id);
     setView(next);
     if (next === "collection") {
       setLoading(true);
       setItems([]);
-      setLocations([]);
     }
     if (next === "inventory") {
       setInventoryLoading(true);
@@ -1363,7 +1352,7 @@ function App() {
       setAccount(null);
       setCollections([]);
       setItems([]);
-      setLocations([]);
+      setAllLocations([]);
       setView("overview");
       setActiveId(null);
       setSelected(null);
@@ -1384,20 +1373,24 @@ function App() {
       navigateNow("collection", collection.id);
     });
   }
+  function resetLocationForm() {
+    setNewLocationName("");
+    setNewLocationParent("");
+    setShowLocationForm(false);
+  }
   async function createLocation() {
-    const collectionId = selected?.collectionId ?? activeId;
-    if (!collectionId) return;
+    if (!drawerCollectionId) return;
     await act(async () => {
-      const location = await api<Location>(`/api/collections/${collectionId}/locations`, {
+      const location = await api<Location>(`/api/collections/${drawerCollectionId}/locations`, {
         method: "POST",
         body: JSON.stringify({ name: newLocationName, parentId: newLocationParent }),
       });
-      const parent = locations.find((place) => place.id === newLocationParent);
+      const parent = drawerLocations.find((place) => place.id === newLocationParent);
       location.path = parent ? `${parent.path || parent.name} / ${location.name}` : location.name;
-      setLocations((old) => [...old, location].toSorted((a, b) => a.name.localeCompare(b.name)));
-      setNewLocationName("");
-      setNewLocationParent("");
-      setShowLocationForm(false);
+      setAllLocations((old) =>
+        [...old, location].toSorted((a, b) => (a.path || a.name).localeCompare(b.path || b.name)),
+      );
+      resetLocationForm();
       setDraft((old) => ({ ...old, locationId: location.id }));
     });
   }
@@ -1405,7 +1398,7 @@ function App() {
     event.preventDefault();
     const another =
       (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "another";
-    const targetCollection = selected?.collectionId ?? activeId;
+    const targetCollection = drawerCollectionId;
     if (!targetCollection) return;
     await act(async () => {
       const { askingPriceText, costText, ...fields } = draft;
@@ -1437,7 +1430,6 @@ function App() {
         }
       setRecoveredDraft(null);
       if (another) {
-        setActiveId(targetCollection);
         const value = nextDraft(draft);
         setSelected(null);
         setDraft(value);
@@ -1447,7 +1439,7 @@ function App() {
           drawer.current?.querySelector<HTMLInputElement>('input[name="item-title"]')?.focus(),
         );
       } else setEditor(null);
-      await refreshItems(targetCollection);
+      await refreshItems();
     });
   }
   function requestItemEditor(action: () => void) {
@@ -1480,6 +1472,7 @@ function App() {
     };
     setDraft(value);
     setDraftBase(JSON.stringify(value));
+    setNewItemCollectionId(selected.collectionId);
     setEditor("new");
   }
   async function archiveItem() {
@@ -1549,6 +1542,7 @@ function App() {
       }
       setDraft(saved.draft);
       setDraftBase(JSON.stringify(emptyDraft()));
+      setNewItemCollectionId(saved.collectionId);
       setEditor(saved.mode);
       setRecoveredDraft(null);
     } catch (failure) {
@@ -2297,6 +2291,7 @@ function App() {
                     setDraft(value);
                     setDraftBase(JSON.stringify(value));
                     setSelected(null);
+                    setNewItemCollectionId(activeId);
                     setEditor("new");
                   })
                 }
@@ -2311,11 +2306,10 @@ function App() {
                 onDirtyChange={setOrganizationDirty}
                 request={guard.request}
                 collection={active}
-                locations={locations}
+                locations={activeLocations}
                 onSaved={async () => {
-                  await refreshCollections();
-                  if (collectionRequest.current === navigationRevision)
-                    await refreshItems(active.id);
+                  if (collectionRequest.current === navigationRevision) await refreshItems();
+                  else await refreshCollections();
                 }}
               />
             )}
@@ -2354,9 +2348,9 @@ function App() {
                 >
                   <option value="">All locations</option>
                   <option value="none">No location</option>
-                  {locations.map((location) => (
+                  {activeLocations.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {locationLabel(location, locations)}
+                      {locationLabel(location, activeLocations)}
                     </option>
                   ))}
                 </select>
@@ -2600,9 +2594,9 @@ function App() {
             {editor ? (
               <form onSubmit={saveItem} className="drawer-body">
                 <fieldset className="panel-controls" disabled={busy}>
-                  {(selected?.collectionId ?? activeId) && (
+                  {drawerCollectionId && (
                     <TemplateControls
-                      collectionId={(selected?.collectionId ?? activeId)!}
+                      collectionId={drawerCollectionId}
                       draft={draft}
                       onApply={(value) => guard.request(() => setDraft(value))}
                     />
@@ -2663,9 +2657,9 @@ function App() {
                         onChange={(e) => setDraft({ ...draft, locationId: e.target.value })}
                       >
                         <option value="">No location</option>
-                        {locations.map((location) => (
+                        {drawerLocations.map((location) => (
                           <option key={location.id} value={location.id}>
-                            {locationLabel(location, locations)}
+                            {locationLabel(location, drawerLocations)}
                           </option>
                         ))}
                       </select>
@@ -2702,9 +2696,9 @@ function App() {
                           onChange={(e) => setNewLocationParent(e.target.value)}
                         >
                           <option value="">Top level</option>
-                          {locations.map((place) => (
+                          {drawerLocations.map((place) => (
                             <option key={place.id} value={place.id}>
-                              {locationLabel(place, locations)}
+                              {locationLabel(place, drawerLocations)}
                             </option>
                           ))}
                         </select>
@@ -2879,8 +2873,8 @@ function App() {
                       <dd>
                         {selected.locationId
                           ? locationLabel(
-                              locations.find((l) => l.id === selected.locationId),
-                              locations,
+                              drawerLocations.find((l) => l.id === selected.locationId),
+                              drawerLocations,
                             )
                           : "—"}
                       </dd>
@@ -3191,7 +3185,7 @@ function App() {
                   <HistoryPanel
                     key={`history-${historyRevision}`}
                     itemId={selected.id}
-                    locations={locations}
+                    locations={drawerLocations}
                   />
                 </div>
               )
