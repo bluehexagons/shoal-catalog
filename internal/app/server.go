@@ -1112,7 +1112,8 @@ func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "not found")
 		return
 	}
-	path := filepath.Join(s.webDir, filepath.Clean("/"+r.URL.Path))
+	route := filepath.Clean("/" + r.URL.Path)
+	path := filepath.Join(s.webDir, route)
 	if info, e := os.Stat(path); e == nil && !info.IsDir() {
 		if kind := mime.TypeByExtension(filepath.Ext(path)); kind != "" {
 			w.Header().Set("Content-Type", kind)
@@ -1120,6 +1121,13 @@ func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, path)
 		return
 	}
+	if route == "/assets" || strings.HasPrefix(route, "/assets/") {
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
+	// Revalidate the entry page so a new build's asset URLs are picked up.
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
 }
 func clientAddress(r *http.Request) string {
