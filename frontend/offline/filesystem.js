@@ -319,17 +319,24 @@ export async function installFilesystem(storageName) {
     if (dirty.size === 0) return;
     const transaction = database.transaction("files", "readwrite", { durability: "strict" });
     const done = transactionDone(transaction);
-    const store = transaction.objectStore("files");
-    for (const path of dirty) {
-      const entry = nodes.get(path);
-      if (!entry || entry.mode !== FILE) {
-        store.delete(path);
-        continue;
+    try {
+      const store = transaction.objectStore("files");
+      for (const path of dirty) {
+        const entry = nodes.get(path);
+        if (!entry || entry.mode !== FILE) {
+          store.delete(path);
+          continue;
+        }
+        const data =
+          entry.data instanceof Blob ? entry.data : new Blob([entry.data.subarray(0, entry.size)]);
+        store.put(data, path);
+        if (path !== "/data/cardhoard.sqlite3") entry.data = data;
       }
-      const data =
-        entry.data instanceof Blob ? entry.data : new Blob([entry.data.subarray(0, entry.size)]);
-      store.put(data, path);
-      if (path !== "/data/cardhoard.sqlite3") entry.data = data;
+    } catch (error) {
+      // A synchronous failure does not roll back requests already queued.
+      transaction.abort();
+      await done.catch(() => {});
+      throw error;
     }
     await done;
     dirty.clear();

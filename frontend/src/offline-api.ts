@@ -123,16 +123,38 @@ export async function enableOfflineReload() {
   if (!("serviceWorker" in navigator))
     throw new Error("This browser cannot cache the catalog for offline reload.");
   const registration = await navigator.serviceWorker.register(new URL("sw.js", scope));
-  if (registration.active) return;
-  const installing = registration.installing ?? registration.waiting;
-  if (!installing) throw new Error("The offline catalog worker did not install.");
+  const worker = registration.active ?? registration.installing ?? registration.waiting;
+  if (!worker) throw new Error("The offline catalog worker did not install.");
   await new Promise<void>((resolve, reject) => {
     function check() {
-      if (installing?.state === "activated") resolve();
-      if (installing?.state === "redundant")
-        reject(new Error("The offline cache could not be prepared."));
+      if (worker?.state === "activated" || worker?.state === "redundant") {
+        worker.removeEventListener("statechange", check);
+        if (worker.state === "activated") resolve();
+        else reject(new Error("The offline catalog worker did not activate."));
+      }
     }
-    installing.addEventListener("statechange", check);
+    worker.addEventListener("statechange", check);
     check();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    const fail = () => complete(false);
+    const timeout = window.setTimeout(fail, 60_000);
+    function complete(ready: boolean) {
+      window.clearTimeout(timeout);
+      port1.close();
+      if (ready) resolve();
+      else reject(new Error("The offline cache could not be prepared."));
+    }
+    port1.addEventListener("message", ({ data }) => complete(data === true), { once: true });
+    port1.addEventListener("messageerror", fail, { once: true });
+    port1.start();
+    try {
+      worker.postMessage("check-offline-cache", [port2]);
+    } catch {
+      port2.close();
+      fail();
+    }
   });
 }

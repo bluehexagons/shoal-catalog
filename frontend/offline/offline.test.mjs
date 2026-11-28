@@ -12,10 +12,11 @@ const mime = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".svg": "image/svg+xml",
+  ".txt": "text/plain",
   ".wasm": "application/wasm",
 };
 
-test("the Pages build supports offline reload, edits, search, photos and archives", async (t) => {
+async function serveBuild(t, transform = (_path, bytes) => bytes) {
   const requests = [];
   const server = createServer(async (request, response) => {
     requests.push(request.url);
@@ -28,7 +29,7 @@ test("the Pages build supports offline reload, edits, search, photos and archive
     try {
       const bytes = await readFile(new URL(path, directory));
       response.setHeader("Content-Type", mime[extname(path)] ?? "application/octet-stream");
-      response.end(bytes);
+      response.end(transform(path, bytes));
     } catch {
       response.writeHead(404).end();
     }
@@ -40,13 +41,21 @@ test("the Pages build supports offline reload, edits, search, photos and archive
   t.after(() => {
     if (server.listening) return new Promise((resolve) => server.close(resolve));
   });
-  const origin = "http://127.0.0.1:" + server.address().port;
-  const url = origin + mount;
+  return { url: "http://127.0.0.1:" + server.address().port + mount, server, requests };
+}
+
+async function openBrowser(t) {
   const browser = await chromium.launch({ channel: process.env.SHOAL_BROWSER_CHANNEL });
   t.after(() => browser.close());
   const context = await browser.newContext();
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  return { context, page };
+}
+
+test("the Pages build supports offline reload, edits, search, photos and archives", async (t) => {
+  const { url, server, requests } = await serveBuild(t);
+  const { context, page } = await openBrowser(t);
   const external = [];
   context.on("request", (request) => {
     if (/^https?:/.test(request.url()) && !request.url().startsWith(url))
@@ -61,6 +70,28 @@ test("the Pages build supports offline reload, edits, search, photos and archive
   await page.getByLabel("Password", { exact: true }).fill("offline-test-password");
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("navigation", { name: "Main navigation" }).waitFor();
+
+  // Simulate a missing cached resource without disrupting catalog startup.
+  const favicon = new URL("favicon.svg", url).href;
+  const cacheName = await page.evaluate(async (asset) => {
+    const name = (await caches.keys()).find((key) => key.startsWith("shoal-offline:"));
+    const cache = await caches.open(name);
+    if (!(await cache.delete(asset))) throw new Error("The fixture asset was not cached.");
+    return name;
+  }, favicon);
+  await page.reload();
+  await page.getByRole("button", { name: "Account & preferences" }).click();
+  await page.getByText("Ready to reopen offline.").waitFor();
+  assert.equal(
+    await page.evaluate(
+      async ({ name, asset }) => {
+        const cache = await caches.open(name);
+        return Boolean(await cache.match(asset));
+      },
+      { name: cacheName, asset: favicon },
+    ),
+    true,
+  );
 
   await new Promise((resolve) => server.close(resolve));
   await context.setOffline(true);
@@ -146,4 +177,87 @@ test("the Pages build supports offline reload, edits, search, photos and archive
     requests.some((path) => path.includes("/api/")),
     false,
   );
+});
+
+test("a partially deployed Pages build cannot activate an inconsistent cache", async (t) => {
+  let stale = true;
+  const { url } = await serveBuild(t, (path, bytes) =>
+    stale && path === "tide-lines.svg" ? Buffer.concat([bytes, Buffer.from("\n")]) : bytes,
+  );
+  const { page } = await openBrowser(t);
+
+  await page.goto(url);
+  await page.getByRole("heading", { name: "Set up your catalog" }).waitFor();
+  await page.getByText("Offline caching failed. Reload while online to try again.").waitFor();
+  assert.equal(await page.evaluate(() => navigator.serviceWorker.controller), null);
+
+  stale = false;
+  await page.reload();
+  await page.getByText("Ready to reopen offline.").waitFor();
+});
+
+test("a synchronous storage failure rolls back the whole catalog write", async (t) => {
+  const { url } = await serveBuild(t);
+  const { page } = await openBrowser(t);
+  await page.goto(new URL("licenses/shoal-catalog.txt", url).href);
+  const result = await page.evaluate(async (moduleURL) => {
+    const { installFilesystem } = await import(moduleURL);
+    const fs = (globalThis.fs = { writeSync() {} });
+    globalThis.process = {};
+    globalThis.path = {};
+    const name = "shoal-storage-test";
+    const commit = await installFilesystem(name);
+    const call = (method, ...args) =>
+      new Promise((resolve, reject) =>
+        fs[method](...args, (error, value) => (error ? reject(error) : resolve(value))),
+      );
+    async function write(path, text) {
+      const { O_WRONLY, O_CREAT, O_TRUNC } = fs.constants;
+      const fd = await call("open", path, O_WRONLY | O_CREAT | O_TRUNC);
+      const data = new TextEncoder().encode(text);
+      await call("write", fd, data, 0, data.length, null);
+      await call("close", fd);
+    }
+    const catalog = "/data/cardhoard.sqlite3";
+    const photo = "/data/objects/test.png";
+    await write(catalog, "saved catalog");
+    await commit();
+    await write(catalog, "unsaved catalog");
+    await write(photo, "new photo");
+
+    const originalPut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === photo) throw new Error("Injected storage failure");
+      return originalPut.call(this, value, key);
+    };
+    let failure;
+    try {
+      await commit();
+    } catch (error) {
+      failure = error.message;
+    } finally {
+      IDBObjectStore.prototype.put = originalPut;
+    }
+
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.addEventListener("success", () => resolve(request.result), { once: true });
+      request.addEventListener("error", () => reject(request.error), { once: true });
+    });
+    const store = database.transaction("files").objectStore("files");
+    const read = (method, ...args) =>
+      new Promise((resolve, reject) => {
+        const request = store[method](...args);
+        request.addEventListener("success", () => resolve(request.result), { once: true });
+        request.addEventListener("error", () => reject(request.error), { once: true });
+      });
+    const [data, keys] = await Promise.all([read("get", catalog), read("getAllKeys")]);
+    database.close();
+    return { failure, keys, saved: await data.text() };
+  }, new URL("filesystem.js", url).href);
+  assert.deepEqual(result, {
+    failure: "Injected storage failure",
+    keys: ["/data/cardhoard.sqlite3"],
+    saved: "saved catalog",
+  });
 });

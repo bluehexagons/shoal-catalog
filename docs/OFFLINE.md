@@ -43,7 +43,8 @@ Open [the local offline build](http://127.0.0.1:8080/). The browser allows
 service workers on loopback HTTP. Use HTTPS for other hosts. The browser test
 uses a repository-style URL, shuts down the static server, disconnects the
 browser, and checks reload, writes, full-text search, photo persistence,
-exclusive tab access, and archive export and import.
+exclusive tab access, and archive export and import. It also tests incomplete
+deployments, cache repair, and rollback on a browser storage write failure.
 
 ```bash
 (cd frontend && npx playwright install chromium)
@@ -60,8 +61,10 @@ The workflow uploads only the generated `bin/pages` directory. The build
 works at a repository subpath or at the root of a custom domain. It has no
 separate API endpoint or cross-origin isolation header requirement.
 
-An update downloads a new cache while online. Close all open tabs for the site
-and reopen the same URL to let the new version take over. The app cache and
-catalog storage are independent, so app updates retain catalog data.
+An update downloads and verifies the files for the new release while online.
+Close all open tabs for the site and reopen the same URL to let the new version
+take over. If app files are missing from the cache, reopen while connected and
+wait for **Ready to reopen offline** again. The app cache and catalog storage
+are independent, so app updates retain catalog data.
 
 See [GitHub's Pages setup instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
