@@ -2,7 +2,7 @@
 
 ## Summary
 
-Shoal Catalog is a planned free, open-source, self-hostable application for recording,
+Shoal Catalog is a self-hosted application for recording,
 organizing, and managing physical collectibles. It is for people who want a
 catalogue they control themselves: their collection records, item-specific
 photographs, notes, and history stay on infrastructure they own or administer.
@@ -151,8 +151,6 @@ prepare it for sale or trade when they choose.
 
 ## Current status
 
-This document records the intended product, not the feature set of the current
-release. The [root README](../README.md) lists implemented behavior and run
-instructions. Technical choices elsewhere in `docs/` may still change. Product decisions
-should be revised as the initial real collection is catalogued and deployment
-is tested through Basaltwater on Debian Linux.
+The [README](../README.md) lists the current features and build instructions.
+The [user guide](USER_GUIDE.md) covers implemented workflows, and the
+[roadmap](ROADMAP.md) tracks planned capabilities.

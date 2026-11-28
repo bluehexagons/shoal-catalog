@@ -2,7 +2,9 @@
 
 ## Current service
 
-Build with Go 1.27.4 or newer and Node 24.22.3+ within 24.x (LTS) or 26.13.1+ within 26.x (LTS) using the [root README](../README.md#run-locally). Deploy the Go binary and matching `frontend/dist` directory together. Node is only needed during the build. The service uses Linux file locking; offline restore also requires `renameat2(RENAME_EXCHANGE)` support.
+Build on Linux using the [README](../README.md#run-locally). Deploy the Go binary
+and matching `frontend/dist` directory together. Offline restore requires a
+filesystem that supports `renameat2(RENAME_EXCHANGE)`.
 
 The service serves the UI and API at `/`. Set these environment variables:
 
@@ -12,7 +14,7 @@ The service serves the UI and API at `/`. Set these environment variables:
 | `WEB_DIR` | Built frontend directory; defaults to `frontend/dist`. Use an absolute path if the working directory differs from the project. |
 | `LISTEN_ADDR` | Defaults to `127.0.0.1:8080`. Keep it on loopback behind an HTTPS proxy. |
 | `PUBLIC_URL` | External origin, such as `https://catalog.example.com`. Used for origin checks and secure cookies. |
-| `TRUST_PROXY` | Set to `loopback` only when the reverse proxy connects from loopback. This permits its forwarded host/protocol headers. |
+| `TRUST_PROXY` | Set to `loopback` when a trusted same-host proxy sets `X-Forwarded-Host` and `X-Forwarded-Proto` on upstream requests. |
 | `BOOTSTRAP_TOKEN_FILE` | Protected file containing the owner setup token. Takes precedence over `CARDHOARD_BOOTSTRAP_TOKEN`. |
 | `CARDHOARD_BOOTSTRAP_TOKEN` | Alternative setup token supplied through the process environment. Prefer the file option. |
 
@@ -24,7 +26,8 @@ Run under a dedicated unprivileged service account. Protect the data directory w
 DATA_DIR/
   .lock
   cardhoard.sqlite3          # database, with SQLite WAL sidecars while running
-  objects/ab/cd/HASH         # immutable original JPEG/PNG bytes
+  objects/ab/cd/HASH         # original photos and receipts
+  cache/photos/              # generated image views and thumbnails
 ```
 
 The `cardhoard` database name and `cardhoard-archive-v1` format are retained for compatibility. `CACHE_DIR`, `BASE_PATH`, configurable derivative storage, worker caches, and retained scheduled archives are future design targets, not current runtime settings.
@@ -33,13 +36,21 @@ The `cardhoard` database name and `cardhoard-archive-v1` format are retained for
 
 ## Backups and archive import
 
-Download a full archive from **Account & preferences**. The service creates a consistent SQLite snapshot with `VACUUM INTO`, removes sessions from the copy, and includes every referenced original photo, including photos on archived items. Payload checksums and sizes are recorded in `manifest.json`. Missing or damaged originals fail the export.
+Download a full archive from **Account & preferences**. The service creates a
+consistent SQLite snapshot with `VACUUM INTO`, removes sessions from the copy, and
+includes referenced original photos and receipts, including photos on archived
+items. Payload checksums and sizes are recorded in `manifest.json`. Missing or
+damaged originals fail the export.
 
 The archive contains account password hashes and private records. Store it as a private backup and copy it to independent storage. A database-only deployment backup omits photos. Copying live SQLite files and media independently does not provide the consistency of an application archive.
 
 The current application has no scheduler or offline archive-export command. Automating backups and verifying independent retention remain release work.
 
-Archive import in the account screen adds copies to the current owner's account. It preserves the current account and records, with limits of 1 GB uploaded and 4 GB expanded. Reimporting the same archive adds duplicates. Use offline restore when replacing the entire installation.
+Archive import in the account screen adds copies to the current owner's account.
+It preserves the current account and records, with limits of 1 GiB for the ZIP
+and 4 GiB for expanded data. If using a reverse proxy, allow multipart overhead
+above the ZIP limit. Reimporting the same archive adds duplicates. Use offline
+restore when replacing the entire installation.
 
 ## Offline restore
 
@@ -49,7 +60,10 @@ Stop the service and run:
 DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog restore /path/to/archive.zip
 ```
 
-Restore rejects unsafe paths, non-regular entries, duplicates, unlisted payloads, unsupported formats/schema versions, invalid checksums, invalid SQLite integrity/foreign keys, and missing photo references. Photo contents must also match their content-addressed filenames. Expanded archives are limited to 100 GiB; the manifest is limited to 1 MiB.
+Restore validates paths, archive entries, checksums, the database schema and
+integrity, and all photo and receipt references. Media must match its
+content-addressed filenames. Limits are 100,000 ZIP entries, 100 GiB of expanded
+data, and a 32 MiB manifest.
 
 Files are staged beside `DATA_DIR` on the same filesystem. Sessions are removed from the restored database. The staging and active directories remain locked during the atomic exchange. The previous directory is retained as `data.before-restore-TIMESTAMP`; do not remove it until you have verified the restored installation.
 
@@ -61,16 +75,29 @@ To roll back, stop the service and retain the failed restored directory elsewher
 
 ## Owner password recovery
 
-With the service stopped, pass a new 12–256-character password on standard input:
+With the service stopped, pass a new password of 12–256 UTF-8 bytes on standard
+input. In Bash, read it without terminal echo:
 
 ```bash
-DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog reset-owner-password
+IFS= read -r -s -p 'New owner password: ' shoal_password
+printf '\n'
+printf '%s\n' "$shoal_password" |
+  DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog reset-owner-password
+unset shoal_password
 ```
 
 The command requires an existing real data directory and exactly one owner. It changes the password and revokes all sessions atomically. Do not put the password in arguments or repository files. Restart the service afterward.
 
-## Basaltwater and release work
+## Basaltwater development preview
 
-The managed development-preview command in the [README](../README.md#run-locally) is available for development. A production Basaltwater manifest has not been validated for this project. The previous illustrative manifest was a design sketch, not deployable release configuration.
+For an existing managed development service, follow the checkout's
+[preview instructions](../AGENTS.md). To start a new managed development preview
+on a configured Basaltwater VM, build first and run:
 
-Before a production release, validate packaging and service ownership, HTTPS origin/proxy settings, durable paths across upgrades, automated private archive retention, and a restore drill on the target host. Container/Compose packaging, subpath hosting, embedded frontend assets, and optional OCR workers remain planned features. Use [the roadmap](ROADMAP.md) for the broader design.
+```bash
+basaltwater-web preview start shoal-catalog --project "$PWD" --wait 30 --health /readyz -- ./scripts/preview.sh '{host}' '{port}'
+```
+
+The launcher keeps preview data and its setup token under
+`${XDG_DATA_HOME:-$HOME/.local/share}/shoal-catalog-dev`. The
+[roadmap](ROADMAP.md) tracks production packaging.

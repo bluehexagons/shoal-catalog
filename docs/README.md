@@ -12,13 +12,14 @@ data model deliberately supports any physical collectible.
 
 | Document | Purpose |
 | --- | --- |
+| [User guide](USER_GUIDE.md) | Inventory, entry tools, listing packets, and recovery workflows. |
 | [Project overview](PROJECT_OVERVIEW.md) | Project summary, intended users, use cases, goals, scope, and deployment intentions. |
 | [Product](PRODUCT.md) | Users, product principles, workflows, and scope. |
 | [Architecture](ARCHITECTURE.md) | Runtime shape, storage, security, adapters, and enhancement boundary. |
 | [Data model](DATA_MODEL.md) | Domain entities, invariants, custom fields, and export format. |
 | [Deployment and recovery](DEPLOYMENT.md) | Current runtime settings, backup/restore procedures, and remaining release work. |
-| [Private testing guide](PRIVATE_TESTING.md) | New workflows, migration guidance, validation, and hands-on checks. |
-| [Maintenance audit](AUDIT.md) | Findings addressed, validation coverage, and recommended next steps. |
+| [Testing guide](PRIVATE_TESTING.md) | Migration guidance, validation, and hands-on checks. |
+| [Maintenance audit](AUDIT.md) | Historical findings and verification. |
 | [Roadmap](ROADMAP.md) | Sequenced delivery plan and explicit non-goals. |
 
 ## Design commitments
@@ -34,11 +35,7 @@ data model deliberately supports any physical collectible.
 
 ## Status
 
-The public project name and workspace are **Shoal Catalog** (`shoal-catalog`).
-`cardhoard` is the current internal database, environment-variable, and
-archive-format identifier; it does not describe the workspace name.
-
-A first usable version is implemented; see the [root README](../README.md) for
-run instructions and current feature limits. The deployment guide documents current
-behavior; the broader product, architecture, and data-model documents include design
-targets for later phases. A production Basaltwater manifest remains unvalidated.
+The database filename, archive format, and legacy bootstrap environment variable
+retain the `cardhoard` identifier for compatibility. See the [README](../README.md)
+for build instructions and the [user guide](USER_GUIDE.md) for current workflows.
+The product, architecture, and data model also record design targets.

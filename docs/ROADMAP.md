@@ -5,13 +5,12 @@ with photos, card/game detail fields, account preferences, basic inventory and
 listing packets, and archive export, add-copy import, and offline restore. The remaining bullets are design targets,
 not a claim that each phase is complete.
 
-## Current priority: private hands-on use
+## Current priority
 
-As of 2026-10-28, release packaging, production deployment, and public-release work
-are deferred until the owner has tested the catalogue and used it with a real
-collection. Prioritize comfortable manual entry, reversible archive actions,
-visible activity history, and fixes from that trial. Photo management, collection/location editing, session draft recovery, entry templates, save-and-add, bulk updates, mapped CSV/JSON interchange, sale reversals, and location/sort browsing are implemented; hands-on validation is the next priority. The release and deployment
-milestones below remain future targets. Batch/front-back photo entry, bounded thumbnails, saved inventory views and missing-data queues, labels/pick lists, a sales ledger, purchase/receipt records, safe lot splitting, and intentional-duplicate review are also implemented.
+Maintain the manual catalogue and its recovery workflows and keep the source
+repository ready for publication. See the [user guide](USER_GUIDE.md) for
+implemented workflows. Packaged releases and a production deployment remain
+future milestones.
 
 ## Phase 0: executable contracts
 
@@ -36,7 +35,7 @@ data directory, and can create/validate an empty full archive.
 - Photo/attachment ingest, derivative generation, and authenticated media
   access.
 - Search, filters, SQLite FTS, and basic activity timeline (paginated item history
-  and archived-item recovery are implemented; FTS remains).
+  and archived-item recovery are implemented alongside indexed word-prefix search).
 - JSON/CSV import/export with repeat detection, plus full archive backup and restore.
 
 **Exit condition:** a user can catalogue a manual Pokémon item with multiple
@@ -62,13 +61,11 @@ adapter.
 
 ## Phase 3: sale and trade preparation
 
-- Sale/trade status transitions and availability filters (basic statuses,
-  inventory filtering, and sale finalization exist; trade finalization remains).
+- Sale/trade status transitions and availability filters (implemented).
 - Listing drafts, selected listing images, and exportable listing packets
   (one draft per item and metadata-stripped packet are implemented).
-- Acquisition, sale, trade, costs/fees, and realized outcome history (per-item
-  sale history with gross, fees, shipping, optional cost basis, and audited reversals exists;
-  purchase records, receipts, and a collection-wide sales ledger exist; trade records remain).
+- Acquisition, sale, and trade history (purchase receipts, a sales ledger,
+  optional sale cost basis, and sale/trade reversals are implemented).
 - Print-friendly item/location QR labels and location-grouped pick lists (implemented).
 
 **Exit condition:** a user can prepare a card for a marketplace or in-person

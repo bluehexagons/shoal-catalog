@@ -1,6 +1,8 @@
 # Maintenance audit — 2026-10-12
 
-This audit reviewed the Go service, frontend, dependencies, tests, and operator documentation. It used a temporary instance with synthetic data for browser checks. No database schema or archive format changes were needed.
+The entries below record past reviews of the Go service, frontend, dependencies,
+tests, and documentation. For current behavior, see the [user guide](USER_GUIDE.md)
+and [deployment guide](DEPLOYMENT.md).
 
 ## Findings addressed
 
@@ -134,15 +136,4 @@ export succeeded. The original storage error was not captured, so its cause is
 not established. The added server diagnostic and rollback/retry test support
 investigation if it recurs during private use.
 
-## Useful next steps
-
-The owner deferred release and production work on 2026-10-13 until after private
-testing and real use. The recommendations below remain longer-term options;
-the immediate focus is local usability and fixes from that trial. Item activity
-history and reversible archiving have since been added. The approved private-use improvements are documented in the [private testing guide](PRIVATE_TESTING.md), including mapped CSV/JSON interchange and immutable sale reversals.
-
-1. Package a reproducible release and validate a production deployment on the target host. Include binary and matching web assets, service configuration, an upgrade procedure, and a restore drill.
-2. Automate private full-archive backups to independent storage, with retention and recovery verification. Add an offline export command and capacity preflight so this can run without a browser session.
-3. Test the implemented CSV/JSON interchange against the owner’s real spreadsheets and refine mappings based on that experience.
-4. Generate bounded thumbnails and reusable metadata-stripped export derivatives. Benchmark large collections and concurrent photo/export workloads before adding OCR or provider integrations.
-5. Validate activity history, archiving, and sale reversals with a real collection before expanding sale/trade accounting.
+The [roadmap](ROADMAP.md) tracks remaining release and deployment work.

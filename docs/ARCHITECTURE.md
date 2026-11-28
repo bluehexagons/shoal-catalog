@@ -7,19 +7,16 @@ Shoal Catalog's standard installation is a single native service:
 ```text
 Browser
    │ HTTPS
-Basaltwater-managed Nginx
+HTTPS reverse proxy (optional)
    │ loopback HTTP
 Shoal Catalog Go service
    ├── SQLite database (DATA_DIR/cardhoard.sqlite3)
-   ├── original media (DATA_DIR/objects/)
-   ├── recreatable derivatives (DATA_DIR/derivatives/)
-   └── optional catalogue cache (CACHE_DIR/)
+   ├── original photos and receipts (DATA_DIR/objects/)
+   └── recreatable photo views and thumbnails (DATA_DIR/cache/photos/)
 ```
 
-The intended release artifact embeds a compiled static web client. The first
-usable version serves the built client from `WEB_DIR`; Node is still a build
-dependency only. SQLite and media must live on a local POSIX
-filesystem; a live data directory must not be shared over SMB/NFS/FUSE.
+The service serves the compiled web client from `WEB_DIR`. Node is a build
+dependency. Keep the live SQLite database and media on a local filesystem.
 
 The service exposes:
 
@@ -48,7 +45,7 @@ version implements only the single owner. The planned collaborator roles are:
 - `editor`: create and edit records and listing drafts in assigned collections;
 - `viewer`: read-only access to assigned collections.
 
-The owner grants editor/viewer membership per collection; other collections are
+In the collaborator design, the owner grants editor/viewer membership per collection. Other collections are
 inaccessible by default. Collection-data exports follow that membership, while
 full recovery archives and restore are owner/operator-only. Media, search,
 background-job results, and downloads enforce the same collection authorization.
@@ -63,12 +60,10 @@ core prerequisite.
 
 ## Catalogue and enrichment boundary
 
-Provider adapters run inside the core service because a normal metadata lookup
-is lightweight. They use explicit per-provider settings, timeouts, rate limits,
-and a user-initiated refresh. Providers are never queried while an item is
-saved unless the user asks for a lookup.
+The planned metadata adapters would run inside the core service. They would use
+per-provider settings, timeouts, rate limits, and user-initiated lookups and refreshes.
 
-The initial adapters are:
+The first adapter candidates are:
 
 - Pokémon metadata through TCGdex.
 - Yu-Gi-Oh! metadata through YGOPRODeck.
@@ -109,11 +104,9 @@ editing, exports, or backups.
 
 ## Background work
 
-Core background tasks are stored in SQLite and processed by a bounded in-process
-worker. Initial task kinds are thumbnail generation, archive generation, and
-optional catalogue refresh. Each task is idempotent, records a bounded error,
-and can be retried from the UI. Long work reports progress without keeping an
-HTTP request open.
+The service generates photo views on demand and prepares archives during the
+download request. The proposed background runner would keep task state in
+SQLite and let the UI show progress and retry failures across requests.
 
 One task runner is sufficient for a personal or small shared installation. Do
 not add distributed workers, event brokers, or automatic horizontal scaling
@@ -138,13 +131,13 @@ until a demonstrated use case requires them.
 
 | Concern | Choice | Reason |
 | --- | --- | --- |
-| Runtime | Go | One small, cross-platform native service that fits Basaltwater's service model. |
-| UI | Compiled TypeScript web UI embedded in the binary | Responsive camera/photo workflows with no Node runtime. |
+| Runtime | Go on Linux | One native service and a local data directory. |
+| UI | Compiled TypeScript web UI served from disk | Responsive camera/photo workflows with no Node runtime. |
 | Database | SQLite | Simple recovery, low operational cost, and enough concurrency for small installations. |
 | Search | SQLite FTS | Avoids an external search service. |
 | Image storage | Filesystem plus database metadata | Originals remain independently inspectable and backup-friendly. |
-| Base deployment | Native Basaltwater service | Systemd, TLS, persistent-state isolation, health checks, and managed backup integration. |
-| Optional deployment | Docker Compose | Accessible for users who do not use Basaltwater. |
+| Base deployment | Native service with optional HTTPS proxy | Explicit persistent paths and health checks. |
+| Planned packaging | Docker Compose and native release archives | Repeatable installation and deployment. |
 
 The core should publish amd64 and arm64 binaries. The enhanced profile may have
 a narrower supported architecture matrix because its inference dependencies are

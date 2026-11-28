@@ -1,7 +1,7 @@
-# Private testing guide
+# Testing and upgrades
 
-The current changes focus on personal use. Public releases, production deployment,
-and release packaging remain deferred until the owner has used and tested the app.
+Use these checks to validate an upgrade or exercise catalogue workflows with
+sample data. See the [user guide](USER_GUIDE.md) for everyday use.
 
 ## Updating an existing local installation
 

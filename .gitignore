@@ -2,7 +2,15 @@ frontend/node_modules/
 frontend/dist/
 bin/
 data/
+/data.before-restore-*/
+/.data.restore-*/
 .env
+.env.*
+!.env.example
+bootstrap-token
+shoal-archive*.zip
+*.sqlite
+*.sqlite-*
 *.sqlite3
 *.sqlite3-*
 .DS_Store
