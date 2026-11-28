@@ -12,7 +12,8 @@ item photos, notes, and transaction history on your own machine.
   full archives.
 
 The app supports one owner and manual cataloguing. It runs as a single Go service
-with a local SQLite database and media directory.
+with a local SQLite database and media directory. The offline browser edition
+runs from static hosting and keeps each catalog in its browser profile.
 
 ## Run locally
 
@@ -39,6 +40,13 @@ You can omit `BOOTSTRAP_TOKEN_FILE` on subsequent starts.
 
 See the [deployment guide](docs/DEPLOYMENT.md) for HTTPS, durable storage,
 upgrades, backups, and owner password recovery.
+
+## Offline browser edition
+
+Build with `scripts/build-offline.sh` and serve `bin/pages` over HTTPS or on
+localhost. After the first load, the site can reopen without an internet
+connection. See the [offline guide](docs/OFFLINE.md) for storage, backups,
+local testing, and GitHub Pages publishing.
 
 ## Development
 

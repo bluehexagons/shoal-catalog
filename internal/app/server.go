@@ -34,6 +34,7 @@ var errCredentialsChanged = errors.New("credentials changed during sign in")
 
 type Server struct {
 	db                                    *sql.DB
+	local                                 bool
 	dataDir, publicURL, bootstrap, webDir string
 	authMu                                sync.Mutex
 	authFailures                          map[string]authFailure
@@ -151,6 +152,14 @@ func Run() error {
 		os.Remove(probe.Name())
 		w.WriteHeader(204)
 	})
+	s.registerAPI(mux)
+	mux.HandleFunc("/", s.frontend)
+	addr := env("LISTEN_ADDR", "127.0.0.1:8080")
+	log.Printf("Shoal Catalog listening on %s", addr)
+	srv := &http.Server{Addr: addr, Handler: security(csrf(s, mux)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	return srv.ListenAndServe()
+}
+func (s *Server) registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("POST /api/setup", s.setup)
 	mux.HandleFunc("POST /api/login", s.login)
@@ -222,12 +231,8 @@ func Run() error {
 	mux.HandleFunc("POST /api/items/{id}/sales", s.auth(s.sales))
 	mux.HandleFunc("POST /api/items/{id}/sales/{saleId}/reverse", s.auth(s.reverseSale))
 	mux.HandleFunc("GET /api/items/{id}/related", s.auth(s.relatedItems))
-	mux.HandleFunc("/", s.frontend)
-	addr := env("LISTEN_ADDR", "127.0.0.1:8080")
-	log.Printf("Shoal Catalog listening on %s", addr)
-	srv := &http.Server{Addr: addr, Handler: security(csrf(s, mux)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
-	return srv.ListenAndServe()
 }
+
 func env(k, fallback string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -480,7 +485,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "too many attempts; try again later")
 		return
 	}
-	if s.bootstrap == "" {
+	if !s.local && s.bootstrap == "" {
 		fail(w, 503, "setup token is not configured")
 		return
 	}
@@ -489,7 +494,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "username must be 3–40 characters and password at least 12 characters")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(hash(x.Token)), []byte(hash(s.bootstrap))) != 1 {
+	if !s.local && subtle.ConstantTimeCompare([]byte(hash(x.Token)), []byte(hash(s.bootstrap))) != 1 {
 		s.authFailed(key)
 		fail(w, 403, "invalid setup token")
 		return

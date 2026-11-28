@@ -1,3 +1,4 @@
+import { CatalogDownload, CatalogImage } from "./catalog-media";
 import { useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
@@ -65,14 +66,14 @@ export function PhotoManager({
       {item.photos.map((photo, index) => (
         <div key={photo.id} className="managed-photo">
           <div className="photo-row">
-            <img src={photo.thumbnailUrl ?? photo.url} alt="" />
+            <CatalogImage src={photo.thumbnailUrl ?? photo.url} alt="" />
             <span>
               {photo.name}
               {index === 0 && <small>Cover photo</small>}
             </span>
-            <a href={`/api/photos/${photo.id}?download=1`} download>
+            <CatalogDownload href={`/api/photos/${photo.id}?download=1`} download>
               Download original
-            </a>
+            </CatalogDownload>
           </div>
           {!item.archivedAt && (
             <div className="photo-actions">

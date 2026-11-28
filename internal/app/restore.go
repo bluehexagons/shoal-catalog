@@ -14,31 +14,15 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const (
-	maxArchiveBytes   uint64 = 100 << 30
-	maxArchiveEntries        = 100000
+	maxArchiveEntries = 100000
 	// Accommodate the manifest for every permitted object, including legacy indentation.
 	maxManifestBytes = 32 << 20
 )
 
 var objectName = regexp.MustCompile(`^objects/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})$`)
-
-func acquireDataLock(dataDir string) (*os.File, error) {
-	file, err := os.OpenFile(filepath.Join(dataDir, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err = unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		file.Close()
-		return nil, fmt.Errorf("data directory is already in use: %w", err)
-	}
-	return file, nil
-}
-func releaseDataLock(file *os.File) { _ = unix.Flock(int(file.Fd()), unix.LOCK_UN); _ = file.Close() }
 
 // Restore validates an archive before replacing the target. The old directory remains
 // beside the restored one for operator rollback. The server must be stopped.
@@ -260,7 +244,7 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 	if _, err = os.Stat(backup); err == nil {
 		return fmt.Errorf("backup path already exists: %s", backup)
 	}
-	if err = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, target, unix.RENAME_EXCHANGE); err != nil {
+	if err = exchangeDataDirs(stage, target); err != nil {
 		return fmt.Errorf("atomic restore switch unavailable: %w", err)
 	}
 	// After the exchange, stage contains the original data. Never clean it up,

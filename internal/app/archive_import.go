@@ -18,7 +18,6 @@ import (
 )
 
 const maxImportUpload = 1 << 30
-const maxImportExpanded = 4 << 30
 
 type ImportResult struct {
 	Collections int `json:"collections"`
@@ -70,7 +69,7 @@ func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	archive.Close()
 	if err != nil {
-		fail(w, 413, "archive exceeds the 4 GB expanded size limit")
+		fail(w, 413, archiveExpandedError)
 		return
 	}
 	work, err := os.MkdirTemp(s.dataDir, ".archive-import-work-*")

@@ -1,3 +1,5 @@
+import { enableOfflineReload, offlineEdition } from "./offline-api";
+import { CatalogDownload, CatalogImage } from "./catalog-media";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon, type IconName } from "./icons";
@@ -433,7 +435,7 @@ function ListingPanel({
                         })
                       }
                     />
-                    <img src={photo.thumbnailUrl ?? photo.url} alt="" />
+                    <CatalogImage src={photo.thumbnailUrl ?? photo.url} alt="" />
                     <span>{photo.name}</span>
                   </label>
                 ))
@@ -445,10 +447,14 @@ function ListingPanel({
                 Save listing
               </button>
               {listing.id && !dirty && listing.photoIds.length > 0 && (
-                <a className="button secondary" href={`/api/items/${item.id}/listing.zip`} download>
+                <CatalogDownload
+                  className="button secondary"
+                  href={`/api/items/${item.id}/listing.zip`}
+                  download
+                >
                   <Icon name="download" />
                   Download listing packet
-                </a>
+                </CatalogDownload>
               )}
             </div>
             <p className="hint">
@@ -520,7 +526,7 @@ function RelatedPanel({
         <button className="related-row" key={copy.id} onClick={() => onOpen(copy.id)}>
           <span className="inventory-thumb">
             {copy.photos[0] ? (
-              <img src={copy.photos[0].thumbnailUrl ?? copy.photos[0].url} alt="" />
+              <CatalogImage src={copy.photos[0].thumbnailUrl ?? copy.photos[0].url} alt="" />
             ) : (
               <Icon name={itemIcon(copy.kind)} size={22} />
             )}
@@ -923,6 +929,7 @@ const sortOptions = [
 function App() {
   const deepLinkHandled = useRef(false);
   const [session, setSession] = useState<Session | null>(null);
+  const [offlineStatus, setOfflineStatus] = useState("");
   const [account, setAccount] = useState<Account | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [view, setView] = useState<View>(() =>
@@ -1094,6 +1101,12 @@ function App() {
   }, [owner, editor, itemDirty, draft, drawerCollectionId, selected]);
 
   useEffect(() => {
+    if (offlineEdition) {
+      void enableOfflineReload().then(
+        () => setOfflineStatus("Ready to reopen offline."),
+        () => setOfflineStatus("Offline caching failed. Reload while online to try again."),
+      );
+    }
     api<Session>("/api/session")
       .then(setSession)
       .catch((e) => setError(e.message));
@@ -1580,7 +1593,9 @@ function App() {
           <p className="muted">
             {session.configured
               ? "Sign in to access your catalog."
-              : "Create the owner account for this installation."}
+              : offlineEdition
+                ? "Create an account for the catalog stored in this browser."
+                : "Create the owner account for this installation."}
           </p>
           <form onSubmit={signIn} className="stack">
             <Field label="Username">
@@ -1604,7 +1619,7 @@ function App() {
                 maxLength={256}
               />
             </Field>
-            {!session.configured && (
+            {!session.configured && !offlineEdition && (
               <Field label="Setup token">
                 <input
                   type="password"
@@ -1618,6 +1633,7 @@ function App() {
               {session.configured ? "Sign in" : "Create account"}
             </button>
           </form>
+          {offlineEdition && offlineStatus && <output className="hint">{offlineStatus}</output>}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -2087,20 +2103,20 @@ function App() {
               </span>
             </div>
             <div className="inventory-actions">
-              <a
+              <CatalogDownload
                 className="button quiet"
                 download
                 href={`/api/inventory/export?${new URLSearchParams({ ...inventoryFilters, format: "csv" })}`}
               >
                 Export filtered CSV
-              </a>
-              <a
+              </CatalogDownload>
+              <CatalogDownload
                 className="button quiet"
                 download
                 href={`/api/inventory/export?${new URLSearchParams({ ...inventoryFilters, format: "json" })}`}
               >
                 Export filtered JSON
-              </a>
+              </CatalogDownload>
               {inventoryFilters.archived === "false" && inventoryPage && (
                 <label>
                   <input
@@ -2196,7 +2212,10 @@ function App() {
                       <span className="inventory-item">
                         <span className="inventory-thumb">
                           {item.photos[0] ? (
-                            <img src={item.photos[0].thumbnailUrl ?? item.photos[0].url} alt="" />
+                            <CatalogImage
+                              src={item.photos[0].thumbnailUrl ?? item.photos[0].url}
+                              alt=""
+                            />
                           ) : (
                             <Icon name={itemIcon(item.kind)} size={22} />
                           )}
@@ -2378,7 +2397,10 @@ function App() {
                   >
                     <div className="item-image">
                       {item.photos[0] ? (
-                        <img src={item.photos[0].thumbnailUrl ?? item.photos[0].url} alt="" />
+                        <CatalogImage
+                          src={item.photos[0].thumbnailUrl ?? item.photos[0].url}
+                          alt=""
+                        />
                       ) : (
                         <Icon name={itemIcon(item.kind)} size={48} />
                       )}
@@ -2505,10 +2527,14 @@ function App() {
                 Download a full backup or import a Shoal Catalog archive into this account.
               </p>
               <div className="archive-actions">
-                <a className="button secondary tone-warm" href="/api/archive" download>
+                <CatalogDownload
+                  className="button secondary tone-warm"
+                  href="/api/archive"
+                  download
+                >
                   <Icon name="download" />
                   Download archive
-                </a>
+                </CatalogDownload>
                 <form onSubmit={importArchive} className="archive-import">
                   <Field label="Import archive (.zip)">
                     <input
@@ -2525,6 +2551,12 @@ function App() {
                   </button>
                 </form>
               </div>
+              {offlineEdition && (
+                <p className="hint">
+                  This catalog is stored in this browser. Keep a downloaded archive in case you
+                  clear site data. {offlineStatus}
+                </p>
+              )}
               <p className="hint">
                 Import adds copies of the archived collections and items. Reimporting the same file
                 adds another copy.
@@ -2830,7 +2862,7 @@ function App() {
                   )}
                   <div className="detail-photo">
                     {selected.photos[0] ? (
-                      <img src={selected.photos[0].url} alt={selected.title} />
+                      <CatalogImage src={selected.photos[0].url} alt={selected.title} />
                     ) : (
                       <Icon name={itemIcon(selected.kind)} size={60} />
                     )}
@@ -2987,10 +3019,13 @@ function App() {
                         Photos
                       </h3>
                       {selected.photos.length > 0 && (
-                        <a href={`/api/items/${selected.id}/photos.zip`} className="text-button">
+                        <CatalogDownload
+                          href={`/api/items/${selected.id}/photos.zip`}
+                          className="text-button"
+                        >
                           <Icon name="download" size={16} />
                           Download all (.zip)
-                        </a>
+                        </CatalogDownload>
                       )}
                     </div>
                     {selected.photos.length > 0 && (

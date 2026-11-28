@@ -1,3 +1,4 @@
+import { CatalogImage } from "./catalog-media";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
@@ -160,7 +161,10 @@ export function PrintTools({
                     style={{ minHeight: `${height}mm` }}
                     key={item.id}
                   >
-                    <img src={`/api/items/${item.id}/qr`} alt={`QR code for ${item.title}`} />
+                    <CatalogImage
+                      src={`/api/items/${item.id}/qr`}
+                      alt={`QR code for ${item.title}`}
+                    />
                     <div>
                       <strong>{item.title}</strong>
                       <p>{item.sku || `ID ${item.id}`}</p>
@@ -184,7 +188,7 @@ export function PrintTools({
                       className="print-label"
                       style={{ minHeight: `${height}mm` }}
                     >
-                      <img
+                      <CatalogImage
                         src={`/api/locations/${location.id}/qr`}
                         alt={`QR code for ${location.name}`}
                       />

@@ -1,3 +1,4 @@
+import { CatalogDownload } from "./catalog-media";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
 import { moneyLabel, parseMoney } from "./money";
@@ -382,9 +383,9 @@ export function Acquisitions({
           <h4>Private receipts</h4>
           {detail.receipts.map((file) => (
             <p key={file.id}>
-              <a href={`/api/receipts/${file.id}`} download>
+              <CatalogDownload href={`/api/receipts/${file.id}`} download>
                 {file.name}
-              </a>
+              </CatalogDownload>
             </p>
           ))}
           <form onSubmit={receipt}>

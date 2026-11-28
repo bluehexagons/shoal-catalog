@@ -12,6 +12,7 @@ data model deliberately supports any physical collectible.
 
 | Document | Purpose |
 | --- | --- |
+| [Offline browser edition](OFFLINE.md) | Local browser storage, offline testing, and GitHub Pages publishing. |
 | [User guide](USER_GUIDE.md) | Inventory, entry tools, listing packets, and recovery workflows. |
 | [Project overview](PROJECT_OVERVIEW.md) | Project summary, intended users, use cases, goals, scope, and deployment intentions. |
 | [Product](PRODUCT.md) | Users, product principles, workflows, and scope. |

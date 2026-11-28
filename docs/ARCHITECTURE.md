@@ -19,11 +19,7 @@ The service serves the compiled web client from `WEB_DIR`. Node is a build
 dependency. Keep the live SQLite database and media on a local filesystem.
 
 The Go backend uses [`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3)
-through `database/sql` and registers FTS5 on every connection. The driver also
-supports Go's `js/wasm` target, so the schema and full-text search can run in a
-browser worker. An offline browser edition still needs persistent browser
-storage for the database and media, plus a way for the web client to call the
-worker in place of the native HTTP service.
+through `database/sql` and registers FTS5 on every connection.
 
 The service exposes:
 
@@ -35,6 +31,24 @@ The service exposes:
 The current service listens on `LISTEN_ADDR`, honors `PUBLIC_URL`, and trusts
 forwarded headers only when `TRUST_PROXY=loopback` and the peer is loopback.
 `BASE_PATH` support remains a design target; current deployments must use `/`.
+
+## Offline browser edition
+
+The static build serves the React app and the Go engine compiled for
+`js/wasm`. A dedicated worker dispatches local requests to the same Go API
+handlers the native service uses. Photos and downloads use the same worker
+transport. The frontend keeps its session token in tab-local session storage.
+
+A worker holds a Web Lock for the catalog's site and path and processes one
+request at a time. SQLite uses an in-memory rollback journal inside the worker.
+The worker's filesystem copies changed SQLite and media files to IndexedDB in
+one transaction before replying. On a storage write failure the worker stops so
+a reload starts from the last committed files. Temporary files and derivative
+images live only in the worker. A separate service worker caches the versioned
+static build for offline reloads.
+
+See the [offline guide](OFFLINE.md) for user setup, storage limits and Pages
+publishing.
 
 ## Authentication and access
 

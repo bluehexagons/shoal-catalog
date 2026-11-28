@@ -33,12 +33,17 @@ func openSQLiteFile(filename, options string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn.RawQuery = options
+	if options != "" {
+		if dsn.RawQuery != "" {
+			dsn.RawQuery += "&"
+		}
+		dsn.RawQuery += options
+	}
 	return driver.Open(dsn.String(), fts5.Register)
 }
 
 func sqliteFileURI(filename string) (url.URL, error) {
 	absolute, err := filepath.Abs(filename)
 	// Escape filename characters that SQLite and its driver interpret as URI syntax.
-	return url.URL{Scheme: "file", Path: absolute}, err
+	return url.URL{Scheme: "file", Path: absolute, RawQuery: filenameOptions()}, err
 }

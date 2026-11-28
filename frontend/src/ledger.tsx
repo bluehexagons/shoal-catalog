@@ -1,3 +1,4 @@
+import { CatalogDownload } from "./catalog-media";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { moneyLabel } from "./money";
@@ -61,12 +62,12 @@ export function SalesLedger({
           <h1>Sales ledger</h1>
           <p className="muted">Sales across every collection, including archived items.</p>
         </div>
-        <a
+        <CatalogDownload
           className="button secondary"
           href={`/api/sales?${new URLSearchParams({ ...filters, format: "csv" })}`}
         >
           Export filtered CSV
-        </a>
+        </CatalogDownload>
       </div>
       <section className="panel workflow-tools ledger-filters">
         <div className="workflow-heading">

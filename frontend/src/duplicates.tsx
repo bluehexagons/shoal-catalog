@@ -1,3 +1,4 @@
+import { CatalogImage } from "./catalog-media";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { locationLabel } from "./location-label";
@@ -65,7 +66,7 @@ export function DuplicateReview({
       <article className="duplicate-card">
         <div className="duplicate-photo">
           {item.photos[0] ? (
-            <img src={item.photos[0].thumbnailUrl} alt={item.title} />
+            <CatalogImage src={item.photos[0].thumbnailUrl} alt={item.title} />
           ) : (
             <span className="muted">No photo</span>
           )}

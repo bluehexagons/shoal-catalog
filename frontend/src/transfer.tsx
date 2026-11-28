@@ -1,3 +1,4 @@
+import { CatalogDownload } from "./catalog-media";
 import { useState } from "react";
 import { api, ApiError } from "./api";
 import { Field, Pagination } from "./ui";
@@ -203,12 +204,20 @@ export function TransferPanel({
         <h2>Export inventory</h2>
         <p>For filtered exports, use the CSV and JSON links in Inventory & listings.</p>
         <div className="actions">
-          <a className="button secondary" href="/api/inventory/export?format=csv" download>
+          <CatalogDownload
+            className="button secondary"
+            href="/api/inventory/export?format=csv"
+            download
+          >
             Export current items as CSV
-          </a>
-          <a className="button secondary" href="/api/inventory/export?format=json" download>
+          </CatalogDownload>
+          <CatalogDownload
+            className="button secondary"
+            href="/api/inventory/export?format=json"
+            download
+          >
             Export current items as JSON
-          </a>
+          </CatalogDownload>
         </div>
         <p className="hint">
           Exports record remaining stock for partially sold lots. Use the full account archive for
