@@ -43,10 +43,13 @@ upgrades, backups, and owner password recovery.
 
 ## Offline browser edition
 
-Build with `scripts/build-offline.sh` and serve `bin/pages` over HTTPS or on
-localhost. After the first load, the site can reopen without an internet
-connection. See the [offline guide](docs/OFFLINE.md) for storage, backups,
-local testing, and GitHub Pages publishing.
+Open the [offline browser edition on GitHub Pages](https://bluehexagons.github.io/shoal-catalog/)
+while connected and wait for **Ready to reopen offline**. You can then use the
+same URL without an internet connection.
+
+To host your own copy, build with `scripts/build-offline.sh` and serve
+`bin/pages` over HTTPS or on localhost. See the [offline guide](docs/OFFLINE.md)
+for storage, backups, local testing, and publishing.
 
 ## Development
 
