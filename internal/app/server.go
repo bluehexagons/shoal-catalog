@@ -29,6 +29,9 @@ import (
 
 const maxUpload = 10 << 20
 const schemaVersion = 11
+const hostedPasswordMin = 12
+const browserPasswordMin = 8
+const passwordMax = 256
 
 var errCredentialsChanged = errors.New("credentials changed during sign in")
 
@@ -438,6 +441,13 @@ func id() string {
 	return hex.EncodeToString(b)
 }
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
+func (s *Server) passwordMin() int {
+	if s.local {
+		return browserPasswordMin
+	}
+	return hostedPasswordMin
+}
+
 func passwordHash(pass string) string {
 	salt := make([]byte, 16)
 	if _, e := rand.Read(salt); e != nil {
@@ -490,8 +500,12 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Username = strings.TrimSpace(x.Username)
-	if len(x.Username) < 3 || len(x.Username) > 40 || strings.ContainsAny(x.Username, "\r\n\t") || len(x.Password) < 12 || len(x.Password) > 256 {
-		fail(w, 400, "username must be 3–40 characters and password at least 12 characters")
+	if len(x.Username) < 3 || len(x.Username) > 40 || strings.ContainsAny(x.Username, "\r\n\t") {
+		fail(w, 400, "username must be 3–40 characters")
+		return
+	}
+	if len(x.Password) < s.passwordMin() || len(x.Password) > passwordMax {
+		fail(w, 400, fmt.Sprintf("password must be %d–%d characters", s.passwordMin(), passwordMax))
 		return
 	}
 	if !s.local && subtle.ConstantTimeCompare([]byte(hash(x.Token)), []byte(hash(s.bootstrap))) != 1 {
@@ -538,7 +552,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Username = strings.TrimSpace(x.Username)
-	if len(x.Username) > 40 || len(x.Password) > 256 {
+	if len(x.Username) > 40 || len(x.Password) > passwordMax {
 		fail(w, 401, "invalid credentials")
 		return
 	}

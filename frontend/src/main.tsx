@@ -50,6 +50,7 @@ import {
 } from "./drafts";
 import "./style.css";
 
+const passwordMinLength = offlineEdition ? 8 : 12;
 const kinds = [
   "Trading card",
   "Graded card",
@@ -1615,10 +1616,16 @@ function App() {
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
                 required
-                minLength={12}
+                aria-describedby={session.configured ? undefined : "setup-password-length"}
+                minLength={session.configured ? undefined : passwordMinLength}
                 maxLength={256}
               />
             </Field>
+            {!session.configured && (
+              <p id="setup-password-length" className="hint">
+                Use at least {passwordMinLength} characters.
+              </p>
+            )}
             {!session.configured && !offlineEdition && (
               <Field label="Setup token">
                 <input
@@ -2508,7 +2515,7 @@ function App() {
                     autoComplete="new-password"
                     value={nextPassword}
                     onChange={(e) => setNextPassword(e.target.value)}
-                    minLength={12}
+                    minLength={passwordMinLength}
                   />
                 </Field>
                 <div className="form-submit">

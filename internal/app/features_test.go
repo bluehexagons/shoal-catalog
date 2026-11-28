@@ -124,6 +124,11 @@ func TestAccountPreferencesAndPasswordChange(t *testing.T) {
 	if bad.Code != 403 {
 		t.Fatalf("wrong password status: %d", bad.Code)
 	}
+	short := httptest.NewRecorder()
+	s.account(short, featureRequest("PATCH", "/api/account", []byte(`{"currentPassword":"old-password-123","newPassword":"tidepool"}`)))
+	if short.Code != 400 {
+		t.Fatalf("short password status: %d", short.Code)
+	}
 	if _, err := s.db.Exec(`INSERT INTO sessions VALUES('other','u','2099-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}

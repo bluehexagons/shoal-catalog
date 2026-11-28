@@ -66,8 +66,10 @@ test("the Pages build supports offline reload, edits, search, photos and archive
   await page.getByRole("heading", { name: "Set up your catalog" }).waitFor();
   await page.getByText("Ready to reopen offline.").waitFor();
   assert.equal(await page.getByLabel("Setup token").count(), 0);
+  const password = page.getByLabel("Password", { exact: true });
+  assert.equal(await password.getAttribute("minlength"), "8");
   await page.getByLabel("Username").fill("offline-test");
-  await page.getByLabel("Password", { exact: true }).fill("offline-test-password");
+  await password.fill("tidepool");
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("navigation", { name: "Main navigation" }).waitFor();
 
@@ -96,6 +98,16 @@ test("the Pages build supports offline reload, edits, search, photos and archive
   await new Promise((resolve) => server.close(resolve));
   await context.setOffline(true);
   await page.reload();
+  await page.getByRole("button", { name: "Account & preferences" }).click();
+  await page.getByLabel("Current password").fill("tidepool");
+  await page.getByLabel("New password (optional)").fill("seagrass");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await page.getByText("Account updated.").waitFor();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("heading", { name: "Sign in" }).waitFor();
+  await page.getByLabel("Username").fill("offline-test");
+  await password.fill("seagrass");
+  await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "New collection" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Browser test collection");
   await page.getByRole("button", { name: "Create collection" }).click();

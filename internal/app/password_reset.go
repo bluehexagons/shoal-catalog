@@ -13,8 +13,8 @@ func ResetOwnerPassword(dataDir, password string) error {
 	if !filepath.IsAbs(dataDir) {
 		return errors.New("DATA_DIR must be an absolute path")
 	}
-	if len(password) < 12 || len(password) > 256 {
-		return errors.New("password must be 12–256 characters")
+	if len(password) < hostedPasswordMin || len(password) > passwordMax {
+		return fmt.Errorf("password must be %d–%d characters", hostedPasswordMin, passwordMax)
 	}
 	info, err := os.Lstat(dataDir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {

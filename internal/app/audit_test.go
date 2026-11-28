@@ -59,6 +59,36 @@ func TestSetupValidatesNormalizedUsername(t *testing.T) {
 	}
 }
 
+func TestSetupPasswordLengthByEdition(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		local    bool
+		password string
+		want     int
+	}{
+		{name: "hosted rejects eight", password: "tidepool", want: 400},
+		{name: "hosted accepts twelve", password: "coral-garden", want: 201},
+		{name: "browser rejects seven", local: true, password: "seasalt", want: 400},
+		{name: "browser accepts eight", local: true, password: "tidepool", want: 201},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := featureServer(t)
+			s.bootstrap, s.local = "setup-token", tc.local
+			if _, err := s.db.Exec(`DELETE FROM sessions; DELETE FROM users`); err != nil {
+				t.Fatal(err)
+			}
+			body, _ := json.Marshal(map[string]string{
+				"username": "owner", "password": tc.password, "token": s.bootstrap,
+			})
+			response := httptest.NewRecorder()
+			s.setup(response, featureRequest("POST", "/api/setup", body))
+			if response.Code != tc.want {
+				t.Fatalf("setup returned %d, want %d: %s", response.Code, tc.want, response.Body.String())
+			}
+		})
+	}
+}
+
 func TestAccountThemeDoesNotOverwriteConcurrentCredentials(t *testing.T) {
 	s := featureServer(t)
 	newHash := passwordHash("new-password-123")

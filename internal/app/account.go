@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 )
@@ -36,7 +37,7 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "no account changes supplied")
 		return
 	}
-	if len(input.CurrentPassword) > 256 {
+	if len(input.CurrentPassword) > passwordMax {
 		fail(w, 400, "current password must be 256 characters or fewer")
 		return
 	}
@@ -68,8 +69,8 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	changePassword := input.NewPassword != ""
-	if changePassword && (len(input.NewPassword) < 12 || len(input.NewPassword) > 256) {
-		fail(w, 400, "new password must be 12–256 characters")
+	if changePassword && (len(input.NewPassword) < s.passwordMin() || len(input.NewPassword) > passwordMax) {
+		fail(w, 400, fmt.Sprintf("new password must be %d–%d characters", s.passwordMin(), passwordMax))
 		return
 	}
 	if input.Username != nil || changePassword {

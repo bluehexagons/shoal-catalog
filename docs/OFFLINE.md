@@ -7,9 +7,10 @@ first visit downloads the app and the SQLite WebAssembly engine.
 
 ## Local catalog and backups
 
-Create an owner account in the browser. The catalog belongs to that browser
-profile and site address. Open one tab per catalog. A second tab shows a
-message while the first holds the catalog open.
+Create an owner account in the browser with a password of at least eight
+characters. The catalog belongs to that browser profile and site address.
+Open one tab per catalog. A second tab shows a message while the first holds
+the catalog open.
 
 Browser data stays local. The owner password gates the application interface.
 The data in browser storage is unencrypted, and software with access to your
