@@ -1,7 +1,6 @@
 package app
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -33,7 +32,7 @@ func ResetOwnerPassword(dataDir, password string) error {
 		return err
 	}
 	defer releaseDataLock(lock)
-	db, err := sql.Open("sqlite", database)
+	db, err := openSQLiteFile(database, "mode=rw")
 	if err != nil {
 		return err
 	}

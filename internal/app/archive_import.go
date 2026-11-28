@@ -100,7 +100,7 @@ func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mergeArchive(ctx context.Context, loaded, ownerID string) (ImportResult, error) {
-	source, err := sql.Open("sqlite", filepath.Join(loaded, "cardhoard.sqlite3"))
+	source, err := openSQLiteFile(filepath.Join(loaded, "cardhoard.sqlite3"), "mode=rw")
 	if err != nil {
 		return ImportResult{}, err
 	}

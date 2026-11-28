@@ -3,7 +3,6 @@ package app
 import (
 	"archive/zip"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -35,13 +33,17 @@ func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.RemoveAll(dir)
 	dbPath := filepath.Join(dir, "database.sqlite")
-	quoted := "'" + strings.ReplaceAll(dbPath, "'", "''") + "'"
-	if _, err = s.db.ExecContext(r.Context(), "VACUUM INTO "+quoted); err != nil {
+	snapshotURI, err := sqliteFileURI(dbPath)
+	if err != nil {
+		fail(w, 500, "archive unavailable")
+		return
+	}
+	if _, err = s.db.ExecContext(r.Context(), "VACUUM INTO ?", snapshotURI.String()); err != nil {
 		log.Printf("archive snapshot: %v", err)
 		fail(w, 500, "archive unavailable")
 		return
 	}
-	snapshot, err := sql.Open("sqlite", dbPath)
+	snapshot, err := openSQLiteFile(dbPath, "mode=rw")
 	if err != nil {
 		fail(w, 500, "archive unavailable")
 		return

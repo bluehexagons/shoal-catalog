@@ -3,7 +3,6 @@ package app
 import (
 	"archive/zip"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -106,10 +105,16 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 	if err != nil {
 		return err
 	}
-	err = json.NewDecoder(io.LimitReader(manifestReader, maxManifestBytes)).Decode(&manifest)
+	body, err := io.ReadAll(io.LimitReader(manifestReader, maxManifestBytes+1))
 	manifestReader.Close()
 	if err != nil {
-		return err
+		return fmt.Errorf("read archive manifest: %w", err)
+	}
+	if len(body) > maxManifestBytes {
+		return errors.New("manifest is too large")
+	}
+	if err = json.Unmarshal(body, &manifest); err != nil {
+		return fmt.Errorf("invalid archive manifest: %w", err)
 	}
 	if manifest.Format != "cardhoard-archive-v1" {
 		return fmt.Errorf("unsupported archive format: %s", manifest.Format)
@@ -178,7 +183,7 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 			return fmt.Errorf("checksum mismatch: %s", f.Name)
 		}
 	}
-	database, err := sql.Open("sqlite", filepath.Join(stage, "database.sqlite"))
+	database, err := openSQLiteFile(filepath.Join(stage, "database.sqlite"), "mode=rw")
 	if err != nil {
 		return err
 	}
@@ -204,6 +209,9 @@ func restore(dataDir, archivePath string, retain func(string, string) error) err
 	if fk.Next() {
 		fk.Close()
 		return errors.New("database foreign keys are invalid")
+	}
+	if err = fk.Err(); err != nil {
+		return err
 	}
 	fk.Close()
 	mediaQuery := `SELECT DISTINCT object_hash FROM photos`

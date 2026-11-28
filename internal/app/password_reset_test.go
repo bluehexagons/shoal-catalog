@@ -11,8 +11,11 @@ import (
 )
 
 func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "cardhoard.sqlite3"))
+	dir := filepath.Join(t.TempDir(), "data ?#%'")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openRuntimeDatabase(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +31,7 @@ func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
 	if err = ResetOwnerPassword(dir, "new-password-456"); err != nil {
 		t.Fatal(err)
 	}
-	db, err = sql.Open("sqlite", filepath.Join(dir, "cardhoard.sqlite3"))
+	db, err = openSQLiteFile(filepath.Join(dir, "cardhoard.sqlite3"), "mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}

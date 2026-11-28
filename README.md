@@ -26,16 +26,16 @@ npm run build --prefix frontend
 go build -o bin/shoal-catalog ./cmd/server
 
 install -d -m 700 data
-if [ ! -s data/bootstrap-token ]; then
-  (umask 077; openssl rand -hex 32 > data/bootstrap-token)
+if [ ! -s bootstrap-token ]; then
+  (umask 077; openssl rand -hex 32 > bootstrap-token)
 fi
-DATA_DIR="$PWD/data" BOOTSTRAP_TOKEN_FILE="$PWD/data/bootstrap-token" ./bin/shoal-catalog
+DATA_DIR="$PWD/data" BOOTSTRAP_TOKEN_FILE="$PWD/bootstrap-token" ./bin/shoal-catalog
 ```
 
 Open [Shoal Catalog on localhost](http://127.0.0.1:8080/) and create the owner
-with the token stored in `data/bootstrap-token`. For an existing installation,
-sign in with the owner account. Setup closes after the owner is created. Keep
-the token file private while `BOOTSTRAP_TOKEN_FILE` points to it.
+with the token stored in `bootstrap-token`. For an existing installation,
+sign in with the owner account. Setup closes after the owner is created.
+You can omit `BOOTSTRAP_TOKEN_FILE` on subsequent starts.
 
 See the [deployment guide](docs/DEPLOYMENT.md) for HTTPS, durable storage,
 upgrades, backups, and owner password recovery.

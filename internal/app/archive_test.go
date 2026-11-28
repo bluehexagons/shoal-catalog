@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -152,15 +153,14 @@ func TestRestoreRejectsObjectContentThatDoesNotMatchItsAddress(t *testing.T) {
 }
 
 func TestArchiveRestoreRoundTrip(t *testing.T) {
-	source := t.TempDir()
+	source := filepath.Join(t.TempDir(), "data ?#%'")
 	if err := os.MkdirAll(filepath.Join(source, "objects"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(source, "cardhoard.sqlite3"))
+	db, err := openRuntimeDatabase(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetMaxOpenConns(1)
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	if len(manifest.Entries) != 3 {
 		t.Fatalf("expected database, media, and README; got %d", len(manifest.Entries))
 	}
-	target := filepath.Join(t.TempDir(), "data")
+	target := filepath.Join(t.TempDir(), "restored ?#%'")
 	if err = os.Mkdir(target, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	if err = Restore(target, archivePath); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := sql.Open("sqlite", filepath.Join(target, "cardhoard.sqlite3"))
+	restored, err := openSQLiteFile(filepath.Join(target, "cardhoard.sqlite3"), "mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +260,54 @@ func TestArchiveRestoreRoundTrip(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(target, "cardhoard.sqlite3")); err != nil {
 		t.Fatal("active data changed after invalid restore")
+	}
+}
+
+func TestRestoreRejectsTrailingManifestData(t *testing.T) {
+	raw := auditArchive(t, false)
+	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive.zip")
+	output, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	writer := zip.NewWriter(output)
+	for _, file := range reader.File {
+		if file.Name != "manifest.json" {
+			if err := writer.Copy(file); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		body, err := fs.ReadFile(reader, file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, err := writer.Create(file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write(append(body, []byte("\n{}")...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := output.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "data")
+	err = Restore(target, archive)
+	if err == nil || !strings.Contains(err.Error(), "invalid archive manifest") {
+		t.Fatalf("restore should reject extra manifest data: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "cardhoard.sqlite3")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restore replaced the active database: %v", err)
 	}
 }
 

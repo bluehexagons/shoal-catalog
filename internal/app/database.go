@@ -7,14 +7,9 @@ import (
 )
 
 func openRuntimeDatabase(dataDir string) (*sql.DB, error) {
-	filename, err := filepath.Abs(filepath.Join(dataDir, "cardhoard.sqlite3"))
-	if err != nil {
-		return nil, err
-	}
 	// These settings belong to each connection, including replacements opened
 	// after cancellation or a driver error. A startup-only PRAGMA is insufficient.
-	dsn := url.URL{Scheme: "file", Path: filename, RawQuery: "_foreign_keys=1&_busy_timeout=5000&_journal_mode=WAL"}
-	db, err := sql.Open("sqlite", dsn.String())
+	db, err := openSQLiteFile(filepath.Join(dataDir, "cardhoard.sqlite3"), "_foreign_keys=1&_busy_timeout=5000&_journal_mode=WAL")
 	if err != nil {
 		return nil, err
 	}
@@ -24,4 +19,19 @@ func openRuntimeDatabase(dataDir string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+func openSQLiteFile(filename, options string) (*sql.DB, error) {
+	dsn, err := sqliteFileURI(filename)
+	if err != nil {
+		return nil, err
+	}
+	dsn.RawQuery = options
+	return sql.Open("sqlite", dsn.String())
+}
+
+func sqliteFileURI(filename string) (url.URL, error) {
+	absolute, err := filepath.Abs(filename)
+	// Escape filename characters that SQLite and its driver interpret as URI syntax.
+	return url.URL{Scheme: "file", Path: absolute}, err
 }

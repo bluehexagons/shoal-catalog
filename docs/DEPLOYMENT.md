@@ -18,7 +18,10 @@ The service serves the UI and API at `/`. Set these environment variables:
 | `BOOTSTRAP_TOKEN_FILE` | Protected file containing the owner setup token. Takes precedence over `CARDHOARD_BOOTSTRAP_TOKEN`. |
 | `CARDHOARD_BOOTSTRAP_TOKEN` | Alternative setup token supplied through the process environment. Prefer the file option. |
 
-Create a random setup token in an operator-controlled file with mode `0600`, readable by the service account. Never commit it or place it under `WEB_DIR`. The service reads the file on each startup when `BOOTSTRAP_TOKEN_FILE` is configured. It does **not** delete the file or consume the environment variable. Setup closes when the owner exists. Keep the file present for restarts, or remove its environment setting after setup.
+Create a random setup token in an operator-controlled file with mode `0600`,
+readable by the service account. Keep it outside both `DATA_DIR` and `WEB_DIR`.
+The service reads the configured file on each startup. After setup, you can
+remove `BOOTSTRAP_TOKEN_FILE` from the service configuration and retire the token.
 
 Run under a dedicated unprivileged service account. Protect the data directory with mode `0700`. Keep it on a local filesystem, outside release directories and container layers. The durable layout currently is:
 
@@ -32,7 +35,11 @@ DATA_DIR/
 
 The `cardhoard` database name and `cardhoard-archive-v1` format are retained for compatibility. `CACHE_DIR`, `BASE_PATH`, configurable derivative storage, worker caches, and retained scheduled archives are future design targets, not current runtime settings.
 
-`GET /healthz` returns `204` while HTTP is available. `GET /readyz` also checks database access and that the data directory accepts a temporary file. The service must hold the exclusive data-directory lock; password recovery and restore refuse an in-use directory.
+`GET /healthz` returns `204` while HTTP is available. `GET /readyz` also checks
+that the built entry page is readable, the database is reachable, and the data
+directory accepts a temporary file. Both probes bypass HTTP caches. The service
+holds an exclusive data-directory lock. Password recovery and restore require
+the service to release that lock.
 
 ## Backups and archive import
 
@@ -54,7 +61,12 @@ restore when replacing the entire installation.
 
 ## Offline restore
 
-Stop the service and run:
+Stop the service. If an existing installation stores its setup token inside
+`DATA_DIR`, move it outside that directory and update `BOOTSTRAP_TOKEN_FILE`,
+or remove that setting if the restored archive already has an owner. Restore
+replaces the entire data directory, including files that were never in the archive.
+
+Then run:
 
 ```bash
 DATA_DIR=/absolute/path/to/data /path/to/shoal-catalog restore /path/to/archive.zip

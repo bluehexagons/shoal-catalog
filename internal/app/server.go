@@ -122,8 +122,23 @@ func Run() error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	s := &Server{db: db, dataDir: dataDir, publicURL: publicURL, bootstrap: token, webDir: env("WEB_DIR", "frontend/dist")}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(204)
+	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		entryPath := filepath.Join(s.webDir, "index.html")
+		if info, err := os.Stat(entryPath); err != nil || !info.Mode().IsRegular() {
+			fail(w, 503, "web build unavailable")
+			return
+		}
+		entry, err := os.Open(entryPath)
+		if err != nil {
+			fail(w, 503, "web build unavailable")
+			return
+		}
+		entry.Close()
 		if e := db.PingContext(r.Context()); e != nil {
 			fail(w, 503, "database unavailable")
 			return

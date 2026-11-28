@@ -19,7 +19,9 @@ func main() {
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "reset-owner-password" {
-		secret, err := io.ReadAll(io.LimitReader(os.Stdin, 258))
+		// Read one extra byte beyond the largest valid password and CRLF so
+		// password validation also rejects oversized input after truncation.
+		secret, err := io.ReadAll(io.LimitReader(os.Stdin, 259))
 		if err != nil {
 			log.Print(err)
 			os.Exit(1)
