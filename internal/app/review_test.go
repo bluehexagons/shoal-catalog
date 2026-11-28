@@ -204,7 +204,13 @@ func TestImportMixedSKUsUseSameDuplicateRulesAsExistingItems(t *testing.T) {
 
 func TestLocationRemovalPreservesMovementLabels(t *testing.T) {
 	s, item := historyItem(t)
-	if _, err := s.db.Exec(`INSERT INTO locations VALUES('old','c','Binder A'),('current','c','Binder B');UPDATE items SET location_id='current' WHERE id=?;INSERT INTO events VALUES('move',?,'moved','old -> current','2026-01-01');INSERT INTO events VALUES('from-none',?,'moved',' -> old','2026-01-01')`, item.ID, item.ID, item.ID); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO locations VALUES('old','c','Binder A'),('current','c','Binder B')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE items SET location_id='current' WHERE id=?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO events VALUES('move',?,'moved','old -> current','2026-01-01'),('from-none',?,'moved',' -> old','2026-01-01')`, item.ID, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	response := callItem(s, s.editLocation, "DELETE", "/", "old", "")

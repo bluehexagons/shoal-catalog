@@ -268,7 +268,7 @@ func TestTransferPreviewMappingDuplicatesRetryAndRoundTrip(t *testing.T) {
 	if count != 3 {
 		t.Fatalf("retry created copies: %d", count)
 	}
-	if _, err := s.db.Exec(`UPDATE items SET title='=SUM(1,2)',sku='-PRIVATE',notes="'literal" WHERE id=?`, item.ID); err != nil {
+	if _, err := s.db.Exec(`UPDATE items SET title='=SUM(1,2)',sku='-PRIVATE',notes=? WHERE id=?`, "'literal", item.ID); err != nil {
 		t.Fatal(err)
 	}
 	exported := improvementCall(t, s, s.exportItems, "GET", "/api/inventory/export?format=csv", nil, 200)
@@ -420,7 +420,10 @@ func TestNewToolsEnforceOwnerScopeAndStableSorting(t *testing.T) {
 	if strings.Contains(export.Body.String(), "Private card") {
 		t.Fatal("foreign export leaked")
 	}
-	if _, err := s.db.Exec(`UPDATE items SET title='Zulu',details_json='{"set":"Base","cardNumber":"10"}',asking_price_minor=200 WHERE id=?;INSERT INTO items(id,collection_id,title,kind,quantity,remaining_quantity,created_at,details_json,asking_price_minor) VALUES('alpha','c','Alpha','Other',1,1,'2026-01-01','{"set":"Base","cardNumber":"2"}',100),('beta','c','Beta','Other',1,1,'2026-01-01','{"set":"Base","cardNumber":"20"}',NULL)`, item.ID); err != nil {
+	if _, err := s.db.Exec(`UPDATE items SET title='Zulu',details_json='{"set":"Base","cardNumber":"10"}',asking_price_minor=200 WHERE id=?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO items(id,collection_id,title,kind,quantity,remaining_quantity,created_at,details_json,asking_price_minor) VALUES('alpha','c','Alpha','Other',1,1,'2026-01-01','{"set":"Base","cardNumber":"2"}',100),('beta','c','Beta','Other',1,1,'2026-01-01','{"set":"Base","cardNumber":"20"}',NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {

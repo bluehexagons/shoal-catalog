@@ -44,6 +44,10 @@ func TestRuntimeDatabasePreservesSettingsOnReplacementConnections(t *testing.T) 
 	if _, err := db.Exec(`INSERT INTO collections VALUES('c','missing-owner','Cards','','2026-10-29')`); err == nil {
 		t.Fatal("replacement connection allowed an orphan collection")
 	}
+	var matches int
+	if err := db.QueryRow(`SELECT count(*) FROM item_search WHERE item_search MATCH 'card'`).Scan(&matches); err != nil {
+		t.Fatal("full-text search unavailable on replacement connection", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "cardhoard.sqlite3")); err != nil {
 		t.Fatal("database filename was not preserved", err)
 	}
@@ -173,12 +177,14 @@ func TestArchiveViewsPreserveDeletedReferencesAndUnicode(t *testing.T) {
 
 func TestDuplicateIdentityKeysDeduplicateMatchesAndFindCrossTypeSKU(t *testing.T) {
 	s, item := historyItem(t)
-	if _, err := s.db.Exec(`UPDATE items SET details_json='{"set":"Base","cardNumber":"A1"}' WHERE id=?;
-INSERT INTO items(id,collection_id,title,kind,sku,details_json,quantity,remaining_quantity,created_at) VALUES
+	if _, err := s.db.Exec(`UPDATE items SET details_json='{"set":"Base","cardNumber":"A1"}' WHERE id=?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO items(id,collection_id,title,kind,sku,details_json,quantity,remaining_quantity,created_at) VALUES
 ('same','c','card lot','Trading card','lot-1','{"set":"base","cardNumber":"a1"}',1,1,'2026-01-01'),
 ('cross-type','c','Different title','Other','LOT-1','{}',1,1,'2026-01-01'),
 ('card-number','c','Another title','Trading card','','{"set":"BASE","cardNumber":"a1"}',1,1,'2026-01-01'),
-('set-only','c','No number','Trading card','','{"set":"Base"}',1,1,'2026-01-01');`, item.ID); err != nil {
+('set-only','c','No number','Trading card','','{"set":"Base"}',1,1,'2026-01-01')`); err != nil {
 		t.Fatal(err)
 	}
 	w := improvementCall(t, s, s.duplicates, "GET", "/", nil, 200)

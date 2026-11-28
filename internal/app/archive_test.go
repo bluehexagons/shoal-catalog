@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,8 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	_ "modernc.org/sqlite"
 )
 
 func auditArchive(t *testing.T, withPhoto bool) []byte {
@@ -35,8 +32,10 @@ func auditArchive(t *testing.T, withPhoto bool) []byte {
 			t.Fatal(err)
 		}
 		if _, err := s.db.Exec(`INSERT INTO collections VALUES('c','u','Cards','','2026-01-01T00:00:00Z');
-			INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','Card','Trading card','2026-01-01T00:00:00Z');
-			INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, h); err != nil {
+			INSERT INTO items(id,collection_id,title,kind,created_at) VALUES('i','c','Card','Trading card','2026-01-01T00:00:00Z')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO photos(id,item_id,object_hash,name,mime,created_at) VALUES('p','i',?,'front.jpg','image/jpeg','2026-01-01T00:00:00Z')`, h); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -357,7 +356,7 @@ func TestArchiveWithFiveThousandObjectsRestores(t *testing.T) {
 	if err = Restore(target, archive); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(target, "cardhoard.sqlite3"))
+	db, err := openSQLiteFile(filepath.Join(target, "cardhoard.sqlite3"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

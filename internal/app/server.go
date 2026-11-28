@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/argon2"
-	_ "modernc.org/sqlite"
 )
 
 const maxUpload = 10 << 20

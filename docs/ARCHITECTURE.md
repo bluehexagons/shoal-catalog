@@ -18,6 +18,13 @@ Shoal Catalog Go service
 The service serves the compiled web client from `WEB_DIR`. Node is a build
 dependency. Keep the live SQLite database and media on a local filesystem.
 
+The Go backend uses [`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3)
+through `database/sql` and registers FTS5 on every connection. The driver also
+supports Go's `js/wasm` target, so the schema and full-text search can run in a
+browser worker. An offline browser edition still needs persistent browser
+storage for the database and media, plus a way for the web client to call the
+worker in place of the native HTTP service.
+
 The service exposes:
 
 - `/healthz`: inexpensive liveness probe;

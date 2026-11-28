@@ -135,7 +135,10 @@ func TestRestoreItemRollsBackWhenHistoryCannotBeWritten(t *testing.T) {
 
 func TestArchivedRecordsAndHistoryStayWithinOwner(t *testing.T) {
 	s, item := historyItem(t)
-	if _, err := s.db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('foreign','foreign','hash'); UPDATE collections SET owner_id='foreign' WHERE id='c'; UPDATE items SET archived_at='2026-10-13T00:00:00Z' WHERE id=?`, item.ID); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('foreign','foreign','hash'); UPDATE collections SET owner_id='foreign' WHERE id='c'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE items SET archived_at='2026-10-13T00:00:00Z' WHERE id=?`, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, request := range []struct {
@@ -160,7 +163,10 @@ func TestArchivedRecordsAndHistoryStayWithinOwner(t *testing.T) {
 
 func TestHistoryPagingKeepsWriteOrderWithinSameSecond(t *testing.T) {
 	s, item := historyItem(t)
-	if _, err := s.db.Exec(`DELETE FROM events; INSERT INTO events VALUES('z',?,'archived','','2026-10-13T00:00:00Z'); INSERT INTO events VALUES('a',?,'restored','','2026-10-13T00:00:00Z')`, item.ID, item.ID); err != nil {
+	if _, err := s.db.Exec(`DELETE FROM events`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO events VALUES('z',?,'archived','','2026-10-13T00:00:00Z'),('a',?,'restored','','2026-10-13T00:00:00Z')`, item.ID, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, query := range []struct{ path, want string }{{"/api/items/i/history?limit=1", "a"}, {"/api/items/i/history?limit=1&offset=1", "z"}} {

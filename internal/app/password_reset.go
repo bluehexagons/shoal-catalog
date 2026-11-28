@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	_ "modernc.org/sqlite"
 )
 
 // ResetOwnerPassword changes the sole owner's password while the service is stopped.

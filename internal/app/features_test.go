@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"mime/multipart"
@@ -14,14 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	_ "modernc.org/sqlite"
 )
 
 const testSession = "test-session-token"
 
 func TestMigrateLegacyRecords(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "legacy.sqlite3"))
+	db, err := openSQLiteFile(filepath.Join(t.TempDir(), "legacy.sqlite3"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +54,7 @@ func TestMigrateLegacyRecords(t *testing.T) {
 }
 
 func TestMigrateVersionTwoRecords(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "version-two.sqlite3"))
+	db, err := openSQLiteFile(filepath.Join(t.TempDir(), "version-two.sqlite3"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +81,7 @@ func featureServer(t *testing.T) *Server {
 	if err := os.Mkdir(filepath.Join(dir, "objects"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "cardhoard.sqlite3"))
+	db, err := openSQLiteFile(filepath.Join(dir, "cardhoard.sqlite3"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

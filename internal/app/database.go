@@ -4,12 +4,19 @@ import (
 	"database/sql"
 	"net/url"
 	"path/filepath"
+
+	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
 func openRuntimeDatabase(dataDir string) (*sql.DB, error) {
 	// These settings belong to each connection, including replacements opened
 	// after cancellation or a driver error. A startup-only PRAGMA is insufficient.
-	db, err := openSQLiteFile(filepath.Join(dataDir, "cardhoard.sqlite3"), "_foreign_keys=1&_busy_timeout=5000&_journal_mode=WAL")
+	options := url.Values{
+		"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "journal_mode(WAL)"},
+		"_txlock": {"deferred"},
+	}
+	db, err := openSQLiteFile(filepath.Join(dataDir, "cardhoard.sqlite3"), options.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +34,7 @@ func openSQLiteFile(filename, options string) (*sql.DB, error) {
 		return nil, err
 	}
 	dsn.RawQuery = options
-	return sql.Open("sqlite", dsn.String())
+	return driver.Open(dsn.String(), fts5.Register)
 }
 
 func sqliteFileURI(filename string) (url.URL, error) {

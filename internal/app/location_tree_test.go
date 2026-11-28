@@ -56,7 +56,10 @@ func TestLocationHierarchyFilteringCyclesAndArchive(t *testing.T) {
 
 func TestRemovedNestedLocationKeepsFullHistoryPath(t *testing.T) {
 	s, item := historyItem(t)
-	if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'); INSERT INTO location_parents VALUES('child','root'); INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'); INSERT INTO location_parents VALUES('child','root')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	if w := callItem(s, s.editLocation, "DELETE", "/", "child", ""); w.Code != 204 {
@@ -71,7 +74,10 @@ func TestRemovedNestedLocationKeepsFullHistoryPath(t *testing.T) {
 func TestRenamingOrMovingAncestorPreservesEarlierMovementPath(t *testing.T) {
 	for _, change := range []string{`{"name":"Renamed","parentId":""}`, `{"name":"Binder","parentId":"other"}`} {
 		s, item := historyItem(t)
-		if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'),('other','c','Shelf'); INSERT INTO location_parents VALUES('child','root'); INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
+		if _, err := s.db.Exec(`INSERT INTO locations VALUES('root','c','Binder'),('child','c','Pocket'),('other','c','Shelf'); INSERT INTO location_parents VALUES('child','root')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO events VALUES('move',?,'moved','child -> ','2026-01-01')`, item.ID); err != nil {
 			t.Fatal(err)
 		}
 		if w := callItem(s, s.editLocation, "PATCH", "/", "root", change); w.Code != 204 {

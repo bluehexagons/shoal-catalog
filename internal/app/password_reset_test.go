@@ -1,13 +1,10 @@
 package app
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	_ "modernc.org/sqlite"
 )
 
 func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
@@ -22,7 +19,10 @@ func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('u','owner',?); INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z')`, passwordHash("old-password-123")); err != nil {
+	if _, err = db.Exec(`INSERT INTO users(id,username,password_hash) VALUES('u','owner',?)`, passwordHash("old-password-123")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO sessions VALUES('token','u','2099-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -51,7 +51,7 @@ func TestResetOwnerPasswordRevokesSessions(t *testing.T) {
 
 func TestResetOwnerPasswordRequiresStoppedServiceAndSingleOwner(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "cardhoard.sqlite3"))
+	db, err := openSQLiteFile(filepath.Join(dir, "cardhoard.sqlite3"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
