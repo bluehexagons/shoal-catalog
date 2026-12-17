@@ -17,8 +17,8 @@ runs from static hosting and keeps each catalog in its browser profile.
 
 ## Run locally
 
-Build on Linux with Go 1.27.5 or newer and Node.js 24.22.3+ within 24.x or
-26.13.1+ within 26.x. The Go service serves the compiled frontend, so the running
+Build on Linux with Go 1.27.5 or newer and Node.js 24.24.0+ within 24.x or
+26.15.0+ within 26.x. The Go service serves the compiled frontend, so the running
 service only needs the binary and built web assets.
 
 ```bash
